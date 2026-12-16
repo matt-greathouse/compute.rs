@@ -44,7 +44,7 @@ jobs:
         timeout-minutes: 5
         run: |
           cargo build --locked -p compute-cli
-          dbus-run-session -- xvfb-run -a bash scripts/check-x11.sh
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" dbus-run-session -- bash scripts/check-x11.sh
       - name: Import the Developer ID certificate
         if: github.event_name == 'workflow_dispatch' && inputs.signed && runner.os == 'macOS'
         uses: apple-actions/import-codesign-certs@v3
