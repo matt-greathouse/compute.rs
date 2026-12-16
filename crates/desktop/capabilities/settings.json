@@ -1,0 +1,11 @@
+{
+  "identifier": "settings",
+  "description": "Local settings window only",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

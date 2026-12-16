@@ -1,0 +1,27 @@
+[package]
+name="compute-platform"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+repository.workspace=true
+publish=false
+
+[dependencies]
+anyhow.workspace=true
+
+serde_json.workspace=true
+uuid.workspace=true
+
+compute-core={path="../core"}
+enigo = "0.6"
+xcap = "0.8"
+arboard = "3"
+image.workspace=true
+[target.'cfg(windows)'.dependencies]
+windows-capture="2"
+uiautomation = "0.24"
+windows-sys = {version="0.61", features=["Win32_UI_WindowsAndMessaging","Win32_System_StationsAndDesktops","Win32_System_RemoteDesktop","Win32_UI_Input_KeyboardAndMouse","Win32_Graphics_Gdi","Win32_System_Threading","Win32_Security"]}
+[target.'cfg(target_os="linux")'.dependencies]
+enigo={version="0.6",features=["libei_smol"]}
+
+zbus="5"

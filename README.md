@@ -1,0 +1,61 @@
+# compute.rs
+
+**Compute** lets you publish desktop workflows as typed Lua commands, run them from a terminal and expose them over HTTP and MCP. Its Rust daemon serializes native desktop actions. A Tauri tray application manages settings, model connections and permissions.
+
+This is a pre-release rewrite of [computer.cpp](https://github.com/matt-greathouse/computer.cpp). See [migration](docs/migration.md), [automation](docs/automation.md) and the [platform and validation matrix](docs/validation.md) before using it with existing workflows.
+
+## Try a local example
+
+On Windows, extract the entire portable archive and run `compute-desktop.exe` to open Settings. Keep `compute.exe` next to it. Run `.\compute.exe` in PowerShell or put its folder on PATH. On macOS the executables are inside the app bundle under `Contents/MacOS`.
+
+From a checkout with the CLI on PATH, these commands use a local example that needs no model, browser or desktop input.
+
+```sh
+compute --help
+compute --json app schema examples/hello.lua
+compute --json app run examples/hello.lua greet --name Ada
+compute --json app schema desktop
+compute daemon stop
+```
+
+The bundled desktop app is enabled by default. Running it can control the computer. Grant only the permissions you intend to use. Only run or register Lua files you trust. Schema discovery evaluates top-level Lua code, and a dry run simulates the Compute methods while arbitrary script code can still access files and start programs.
+
+## Build
+
+Install stable Rust with Cargo and the native toolchain for your OS. Windows uses the MSVC target with Visual Studio C++ Build Tools and WebView2. macOS requires Xcode command line tools. Linux dependencies are listed in [CI](.github/workflows/ci.yml). The CLI embeds Lua 5.4 and the default app.
+
+```sh
+cargo build --locked -p compute-cli
+cargo run -p compute-cli -- --json app run examples/hello.lua greet --name Ada
+```
+
+For the desktop app install Node 24 and pnpm 11. Run these commands from the repository root.
+
+```sh
+pnpm --dir ui install --frozen-lockfile
+pnpm --dir ui build
+cargo build --locked --workspace --features compute-desktop/custom-protocol
+```
+
+Launch `target/debug/compute-desktop` (with `.exe` on Windows). For live frontend development run `pnpm --dir ui dev` and `cargo run -p compute-desktop` separately. A release package can be produced with PowerShell 7 using `./scripts/package.ps1`.
+
+## Settings and privacy
+
+Use `compute config path` to find the per-user TOML file and `compute config init` to write defaults once. Set `COMPUTE_HOME` to select an isolated data directory. Use Settings to configure a provider, model and local server. Provider keys and the server token use the OS credential store. Environment overrides include `COMPUTE_KEY_LOCAL` for the provider named local and `COMPUTE_SERVER_TOKEN` for HTTP.
+
+The local server defaults to 127.0.0.1 on port 8787. A bearer token is required for network listeners. Set one for local use too when other users or processes can reach the machine. Use a protected transport for remote access. MCP clients can invoke every registered app, including native desktop actions. Model requests may transmit screen content to a configured provider. Treat local traces, screenshots, operation results and recordings as sensitive.
+
+## Tests
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+pnpm --dir ui test
+```
+
+Tests use temporary workspaces, mocked model responses, Lua fixtures and local HTTP servers. See the platform matrix for checks requiring an interactive session.
+
+## License
+
+MIT. The Lua automation helpers, test cases and examples incorporate work from computer.cpp contributors. See [LICENSE](LICENSE).

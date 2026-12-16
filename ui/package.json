@@ -1,0 +1,29 @@
+{
+  "name": "compute-settings",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@radix-ui/react-switch": "^1.2",
+    "@radix-ui/react-dialog": "^1.1",
+    "lucide-react": "^0.545",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@tauri-apps/cli": "^2",
+    "typescript": "^5.9",
+    "vite": "^7",
+    "vitest": "^4",
+    "prettier": "^3"
+  }
+}

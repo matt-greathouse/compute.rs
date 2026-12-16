@@ -1,0 +1,44 @@
+# Run from a checkout with a locked pnpm install and stable Rust available.
+param([switch]$SkipBuild,[switch]$SignUpdates)
+$ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $true
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
+try {
+    $target = ((rustc -vV | Select-String '^host: ').Line -split ' ')[1]
+    $bin = if ($IsWindows) { "compute.exe" } else { "compute" }
+    $format = if ($IsWindows) { "msi" } elseif ($IsMacOS) { "app" } else { "appimage" }
+    if ($SignUpdates -and (!$env:COMPUTE_UPDATE_PUBLIC_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY)) {
+        throw "Update signing keys must be supplied by the release environment."
+    }
+    if (!$SkipBuild) {
+        pnpm --dir ui install --frozen-lockfile
+        pnpm --dir ui build
+        cargo build --locked --workspace --release --features compute-desktop/custom-protocol
+    }
+    $out = Join-Path $root "target/release"
+    $stage = Join-Path $root "target/package"
+    $dist = Join-Path $root "dist"
+    New-Item -Path $dist,$stage -ItemType Directory -Force | Out-Null
+    $sidecar = Join-Path $stage "compute"
+    $extension = if ($IsWindows) { ".exe" } else { "" }
+    Copy-Item -LiteralPath (Join-Path $out $bin) -Destination "$sidecar-$target$extension" -Force
+    $config = @{bundle=@{externalBin=@($sidecar);createUpdaterArtifacts=[bool]$SignUpdates}}
+    $cfg = Join-Path $stage "bundle.json"
+    $config | ConvertTo-Json -Depth 5 | Set-Content $cfg -Encoding utf8
+    if ($IsWindows) {
+        $items = @("$out/compute.exe","$out/compute-desktop.exe","LICENSE","README.md","docs","examples")
+        Compress-Archive -LiteralPath $items -DestinationPath "$dist/compute-windows-x64.zip" -Force
+    }
+    Set-Location crates/desktop
+    $tauri = if ($IsWindows) {"../../ui/node_modules/.bin/tauri.cmd"} else {"../../ui/node_modules/.bin/tauri"}
+    & $tauri bundle --ci --features custom-protocol --bundles $format --config $cfg
+    Set-Location $root
+    if ($IsMacOS) {
+        & ditto -c -k --keepParent "$out/bundle/macos/Compute.app" "$dist/compute-macos-arm64.zip"
+    }
+    Get-ChildItem "$out/bundle" -Recurse -File | Where-Object { $_.Name -match '\.(msi|AppImage|app\.tar\.gz)(\.sig)?$' -and $_.FullName -notmatch '[\\/]wix[\\/]' } | Copy-Item -Destination $dist -Force
+    Get-ChildItem $dist -File
+} finally {
+    Pop-Location
+}

@@ -1,0 +1,17 @@
+/target/
+node_modules/
+dist/
+crates/desktop/gen/schemas/
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.log
+.DS_Store
+*.local
+/validation/
+crates/desktop/icons/android/
+crates/desktop/icons/ios/
+crates/desktop/icons/Square*.png
+crates/desktop/icons/StoreLogo.png
