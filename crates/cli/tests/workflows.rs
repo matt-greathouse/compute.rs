@@ -250,7 +250,10 @@ fn artifacts() {
     let e = Sandbox::new();
     let v = e.run(&["app", "run", "tests/lua/app-artifact.lua", "write"]);
     let p = PathBuf::from(v["result"]["path"].as_str().unwrap());
-    assert!(p.starts_with(e.root()));
+    // On macOS the temporary directory may point through /var to /private/var.
+    let root = e.root().canonicalize().unwrap();
+    let resolved = p.canonicalize().unwrap();
+    assert!(resolved.starts_with(&root), "{resolved:?} escaped {root:?}");
     assert_ne!(v["result"]["path"], v["result"]["secondPath"]);
     assert!(p.is_file());
 }
