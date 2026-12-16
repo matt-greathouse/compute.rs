@@ -12,6 +12,8 @@ use windows as os;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+mod x11;
+#[cfg(target_os = "linux")]
 use linux as os;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -157,7 +159,7 @@ fn key(s: &str) -> Result<Key> {
         _ => bail!("unknown key {s}"),
     })
 }
-fn press(e: &mut Enigo, s: &str, hold: u64) -> Result<()> {
+fn press(e: &mut impl Keyboard, s: &str, hold: u64) -> Result<()> {
     let keys = s.split('+').map(key).collect::<Result<Vec<_>>>()?;
     for &k in &keys {
         e.key(k, Press)?;
@@ -168,7 +170,7 @@ fn press(e: &mut Enigo, s: &str, hold: u64) -> Result<()> {
     }
     Ok(())
 }
-fn motion(e: &mut Enigo, (x, y): (i32, i32), p: &Value) -> Result<()> {
+fn motion(e: &mut impl Mouse, (x, y): (i32, i32), p: &Value) -> Result<()> {
     let duration = if p["instant"] == true || p["motion"] == "instant" {
         0
     } else {
@@ -211,15 +213,28 @@ fn clipboard<T>(op: impl FnOnce(&mut arboard::Clipboard) -> Result<T>) -> Result
     })
 }
 fn input(method: &str, p: &Value) -> Result<Value> {
+    // Enigo opens every compiled backend, including the remote desktop portal
+    // on X11. Select one session before opening any input connections.
+    #[cfg(target_os = "linux")]
+    if !linux::wayland() {
+        return x11::input(method, p);
+    }
     INPUT.with_borrow_mut(|cell| {
         if cell.is_none() {
-            *cell = Some(Enigo::new(&enigo::Settings {
-                open_prompt_to_get_permissions: false,
-                #[cfg(target_os="linux")]
-                // Disable XWayland fallback. Enigo sends each action to every connected backend.
-                x11_display: linux::wayland().then(||"disabled".to_owned()),
-                ..Default::default()
-            })?);
+            let connect = || {
+                Enigo::new(&enigo::Settings {
+                    open_prompt_to_get_permissions: false,
+                    ..Default::default()
+                })
+            };
+            #[cfg(target_os = "linux")]
+            // Enigo 0.6 unwraps errors from the portal, including denied requests.
+            let connection = std::panic::catch_unwind(connect).map_err(|_| {
+                anyhow::anyhow!("Wayland remote desktop portal unavailable or access denied")
+            })?;
+            #[cfg(not(target_os = "linux"))]
+            let connection = connect();
+            *cell = Some(connection?);
         }
         let result = deliver(cell.as_mut().unwrap(), method, p);
         if result.is_err() {
@@ -228,7 +243,7 @@ fn input(method: &str, p: &Value) -> Result<Value> {
         result
     })
 }
-fn deliver(e: &mut Enigo, method: &str, p: &Value) -> Result<Value> {
+fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<Value> {
     let b = match p["button"].as_str().unwrap_or("left") {
         "left" => Button::Left,
         "middle" => Button::Middle,

@@ -5,7 +5,7 @@ This is a development build. The implementation targets the following environmen
 | Feature | Windows | macOS | Linux X11 | KDE Plasma Wayland |
 | --- | --- | --- | --- | --- |
 | Accessibility | UI Automation | System Events and AX | AT-SPI over D-Bus | AT-SPI over D-Bus |
-| Desktop input | Enigo and Win32 | Enigo and Quartz | X11 | Remote Desktop portal with libei |
+| Desktop input | Enigo and Win32 | Enigo and Quartz | libxdo | Remote Desktop portal with libei |
 | Window management | Win32 | System Events | xdotool | kdotool |
 | Recording | H.264 in MP4 | screencapture and avconvert | X11 and GStreamer | PipeWire portal and GStreamer |
 | Settings | Tauri and WebView2 | Tauri and WebKit | Tauri and WebKitGTK | Tauri and WebKitGTK |
@@ -17,7 +17,7 @@ Windows requires an unlocked interactive desktop with suitable permissions. An u
 
 On macOS allow Accessibility, Automation for System Events and Screen Recording as needed. Check permission for both the calling application and any helper process. System Events uses the foreground app's accessibility tree.
 
-On Linux use a graphical user session with a session bus, Secret Service, AT-SPI and the relevant desktop tools. X11 uses xdotool and xset. Plasma Wayland requires kdotool, kscreen-doctor, the KDE desktop portal backend, PipeWire and permission for remote desktop and screen sharing. Some display queries need XWayland. For recording install gst-launch-1.0, rawvideoparse, videoconvert, x264enc and mp4mux. On Debian-based systems check the GStreamer tools, base, good, bad and ugly packages. Check `compute desktop permissions` before assuming a compositor supports these operations. A portal permission may only be known after the desktop prompts for it.
+On Linux use a graphical user session with a session bus, Secret Service, AT-SPI and the relevant desktop tools. X11 uses libxdo, xdotool and xset. Install libxdo-dev when building on Debian or Ubuntu. Plasma Wayland requires kdotool, kscreen-doctor, the KDE desktop portal backend, PipeWire and permission for remote desktop and screen sharing. Some display queries need XWayland. For recording install gst-launch-1.0, rawvideoparse, videoconvert, x264enc and mp4mux. On Debian-based systems check the GStreamer tools, base, good, bad and ugly packages. Check `compute desktop permissions` before assuming a compositor supports these operations. A portal permission may only be known after the desktop prompts for it.
 
 ## Local checks
 

@@ -307,7 +307,10 @@ async fn action(app: AppHandle, name: String) -> Result<Value, String> {
 }
 #[tauri::command]
 async fn update(app: AppHandle, install: bool) -> Result<String, String> {
+    // The plugin requires a string at startup. Only signed builds supply a usable key.
     let key = option_env!("COMPUTE_UPDATE_PUBLIC_KEY")
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
         .ok_or("Updates are available in signed release builds.")?;
     let updater = app
         .updater_builder()
@@ -332,6 +335,13 @@ async fn update(app: AppHandle, install: bool) -> Result<String, String> {
     }
     Ok(String::new())
 }
+#[test]
+fn updater_config_is_valid_at_startup() {
+    let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    serde_json::from_value::<tauri_plugin_updater::Config>(config["plugins"]["updater"].clone())
+        .expect("Tauri deserializes the updater configuration before opening Settings");
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Service::default())

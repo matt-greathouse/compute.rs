@@ -38,6 +38,10 @@ xrandr --output screen --primary
 xrandr --listactivemonitors
 zenity --entry --title="Compute test" --text="Enter the test phrase" > "$COMPUTE_HOME/entry.txt" &
 dialog=$!
+# Keep daemon diagnostics in the job log if a native operation fails.
+"$cli" daemon run &
+daemon_ready() { "$cli" --no-start daemon status >/dev/null 2>&1; }
+wait_for daemon_ready
 wait_for entry_ready
 "$cli" --json desktop screenshot --max-dimension 600 |
   tee "$COMPUTE_HOME/screenshot.json"

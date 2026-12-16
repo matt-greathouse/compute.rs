@@ -10,7 +10,7 @@ pub fn wayland() -> bool {
 fn tool() -> &'static str {
     if wayland() { "kdotool" } else { "xdotool" }
 }
-fn run(name: &str, args: &[&str]) -> Result<String> {
+pub(super) fn run(name: &str, args: &[&str]) -> Result<String> {
     let r = Command::new(name)
         .args(args)
         .output()
