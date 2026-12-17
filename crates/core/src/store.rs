@@ -33,7 +33,7 @@ impl Store {
             params![s, token, now()],
             |r| r.get(0),
         )?;
-        ensure!(count == 1, "active desktop lease required");
+        ensure!(count == 1, ComputeError::LeaseRequired);
         Ok(())
     }
     pub fn control(&mut self, s: &str, op: &str, p: &Value, auth: Option<&str>) -> Result<Value> {
@@ -60,8 +60,8 @@ impl Store {
             )
             .optional()?;
         let token = p["token"].as_str().or(auth);
-        let ttl = p["ttlMs"].as_i64().unwrap_or(600000);
-        let max = match p["maxRuntimeMs"].as_i64() {
+        let ttl = p["ttl_ms"].as_i64().unwrap_or(600000);
+        let max = match p["max_runtime_ms"].as_i64() {
             Some(0) | None => 14400000,
             Some(v) => v,
         };
@@ -75,7 +75,7 @@ impl Store {
         let result = match op {
             "status" => {
                 log = false;
-                json!({"active":existing.is_some(),"session":existing.map(|(s,_,o,p,e,d)|json!({"session":s,"owner":o,"purpose":p,"expiresAt":e,"deadline":d}))})
+                json!({"active":existing.is_some(),"session":existing.map(|(s,_,o,p,e,d)|json!({"session":s,"owner":o,"purpose":p,"expires_at":e,"deadline":d}))})
             }
             "metrics" => {
                 log = false;
@@ -84,7 +84,7 @@ impl Store {
                 let counts = q
                     .query_map([s], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
                     .collect::<Result<BTreeMap<_, _>, _>>()?;
-                json!({"active":existing.is_some(),"counts":counts,"remainingMs":existing.as_ref().map(|l|l.4-t).unwrap_or_default()})
+                json!({"active":existing.is_some(),"counts":counts,"remaining_ms":existing.as_ref().map(|l|l.4-t).unwrap_or_default()})
             }
             "acquire" | "resume" if existing.is_none() => {
                 ensure!(
@@ -97,14 +97,15 @@ impl Store {
                     "INSERT INTO lease VALUES(1,?,?,?,?,?,?)",
                     params![s, key, owner, purpose, e, t + max],
                 )?;
-                json!({"session":{"token":key,"expiresAt":e,"owner":owner,"purpose":purpose}})
+                json!({"session":{"token":key,"expires_at":e,"owner":owner,"purpose":purpose}})
             }
-            "acquire" => anyhow::bail!("desktop busy"),
+            "acquire" => anyhow::bail!(ComputeError::DesktopBusy),
             "renew" | "resume" | "release" => {
-                let (session, key, _, _, _, deadline) = existing.context("no active lease")?;
+                let (session, key, _, _, _, deadline) =
+                    existing.context(ComputeError::LeaseExpired)?;
                 ensure!(
                     session == s && token == Some(key.as_str()),
-                    "invalid lease token"
+                    ComputeError::InvalidLease
                 );
                 if op == "release" {
                     tx.execute("DELETE FROM lease", [])?;
@@ -112,7 +113,7 @@ impl Store {
                 } else {
                     let e = (t + ttl).min(deadline);
                     tx.execute("UPDATE lease SET expires=?", [e])?;
-                    json!({"session":{"token":key,"expiresAt":e}})
+                    json!({"session":{"token":key,"expires_at":e}})
                 }
             }
             _ => anyhow::bail!("unknown session command"),
@@ -179,7 +180,7 @@ mod tests {
     fn expiry() -> Result<()> {
         let d = tempfile::tempdir()?;
         let mut db = Store::open(d.path())?;
-        db.control("a", "acquire", &json!({"maxRuntimeMs":1}), None)?;
+        db.control("a", "acquire", &json!({"max_runtime_ms":1}), None)?;
         std::thread::sleep(std::time::Duration::from_millis(5));
         assert_eq!(
             db.control("a", "status", &json!({}), None)?["active"],

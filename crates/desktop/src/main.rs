@@ -14,47 +14,8 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 
-#[derive(Default)]
-struct Service(Mutex<Option<Child>>);
-impl Service {
-    fn command(&self, action: &str) -> Result<bool> {
-        let mut child = self
-            .0
-            .lock()
-            .map_err(|_| anyhow::anyhow!("server state unavailable"))?;
-        if let Some(c) = child.as_mut()
-            && c.try_wait()?.is_some()
-        {
-            *child = None
-        }
-        if matches!(action, "stop" | "restart")
-            && let Some(mut c) = child.take()
-        {
-            c.kill()?;
-            c.wait()?;
-        }
-        if matches!(action, "start" | "restart") && child.is_none() {
-            let log = std::fs::OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(home()?.join("server.log"))?;
-            let mut cmd = Command::new(cli()?);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x08000000);
-            }
-            *child = Some(
-                cmd.arg("serve")
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(log)
-                    .spawn()?,
-            );
-        }
-        Ok(child.is_some())
-    }
-}
+mod service;
+use service::Service;
 fn cli() -> Result<PathBuf> {
     let path = std::env::current_exe()?.with_file_name(if cfg!(windows) {
         "compute.exe"
@@ -201,7 +162,7 @@ async fn test_server(
                     .with_context(|| format!("Cannot open the file for {name}."))?;
             }
         }
-        let running = app.state::<Service>().command("status")?;
+        let running = app.state::<Service>().command(&app, "status")? == "running";
         if running && Settings::load()?.listen == draft.listen {
             return Ok("App files are readable. Stop the server to test this port.".into());
         }
@@ -240,12 +201,7 @@ async fn test_profile(
             );
         }
         let start = std::time::Instant::now();
-        let request = json!({
-            "profile":profile,
-            "messages":[{"role":"user","content":"Reply with OK"}],
-            "max_tokens":10
-        });
-        compute_inference::chat(&draft, &request, key.as_deref())?;
+        compute_inference::test(&draft, Some(&profile), key.as_deref())?;
         Ok(format!(
             "Model responded in {:.1} s",
             start.elapsed().as_secs_f64()
@@ -260,8 +216,8 @@ async fn action(app: AppHandle, name: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<Value> {
         match name.as_str() {
             "start" | "stop" | "restart" | "status" => {
-                let running = app.state::<Service>().command(&name)?;
-                Ok(json!({"running":running}))
+                let status = app.state::<Service>().command(&app, &name)?;
+                Ok(json!({"running":status=="running","status":status}))
             }
             "permissions" | "request" => compute_platform::permissions(name == "request"),
             "test-capture" => {
@@ -273,8 +229,8 @@ async fn action(app: AppHandle, name: String) -> Result<Value, String> {
                 );
                 Ok(json!({"message":message}))
             }
-            "screenCapture" | "accessibility" => {
-                compute_platform::execute("open_permissions", &json!({"pane":name}))
+            "screen_capture" | "accessibility" => {
+                compute_platform::execute("desktop.open_permissions", &json!({"pane":name}))
             }
             "select" => {
                 let path = app
@@ -380,14 +336,18 @@ fn main() {
                     let id = event.id().as_ref();
                     match id {
                         "quit" => {
-                            let _ = app.state::<Service>().command("stop");
+                            let _ = app.state::<Service>().command(app, "stop");
                             app.exit(0)
                         }
                         "start" | "stop" => {
-                            if let Err(e) = app.state::<Service>().command(id) {
-                                show(app);
-                                let _ = app.emit("notice", e.to_string());
-                            }
+                            let app = app.clone();
+                            let id = id.to_owned();
+                            tauri::async_runtime::spawn_blocking(move || {
+                                if let Err(e) = app.state::<Service>().command(&app, &id) {
+                                    show(&app);
+                                    let _ = app.emit("notice", e.to_string());
+                                }
+                            });
                         }
                         "logs" => {
                             let a = app.clone();
@@ -412,7 +372,14 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            if !std::env::args().any(|a| a == "--background") {
+            if std::env::args().any(|a| a == "--smoke-test") {
+                // Exercise plugin, webview, tray and sidecar initialization without opening Settings.
+                cli()?;
+                Settings::load()?;
+                app.get_webview_window("main")
+                    .context("missing Settings window")?;
+                app.handle().exit(0);
+            } else if !std::env::args().any(|a| a == "--background") {
                 show(app.handle());
             }
             Ok(())

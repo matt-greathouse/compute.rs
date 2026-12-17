@@ -14,10 +14,10 @@ local store = {
 
 local tools = ac.tools.desktop_agent({
   store = store,
-  coordinateSpace = "model_1000",
-  maxDimension = 640,
-  frontmostWindowOnly = true,
-  includeAccessibility = true,
+  coordinate_space = "model_1000",
+  max_dimension = 640,
+  frontmost_window_only = true,
+  include_accessibility = true,
 })
 
 local names = {}
@@ -27,27 +27,27 @@ local scroll_schema = tools[7].model_tool["function"].parameters
 local click = tools[5].handler({}, {
   rect = { left = 250, top = 250, right = 500, bottom = 500 },
   button = "right",
-  clickCount = 2,
+  click_count = 2,
 })
 
 local drag = tools[6].handler({}, {
-  fromRect = { left = 0, top = 0, right = 250, bottom = 250 },
-  toRect = { left = 750, top = 750, right = 1000, bottom = 1000 },
+  from_rect = { left = 0, top = 0, right = 250, bottom = 250 },
+  to_rect = { left = 750, top = 750, right = 1000, bottom = 1000 },
   button = "left",
-  durationMs = 450,
+  duration_ms = 450,
   steps = 12,
 })
 
 local observed = tools[1].handler({}, {
-  includeAccessibility = true,
-  frontmostWindowOnly = true,
-  maxDimension = 640,
+  include_accessibility = true,
+  frontmost_window_only = true,
+  max_dimension = 640,
 })
 
 local original_focus_app = ac.desktop.focus_app
 local activate_allow_error = false
 ac.desktop.focus_app = function(_, opts)
-  activate_allow_error = opts.allowError == true
+  activate_allow_error = opts.allow_error == true
   return { ok = true, data = { focused = true } }
 end
 local activated = tools[2].handler({}, { app = "Calculator" })
@@ -86,17 +86,17 @@ return {
   sequence_schema_max_items = sequence_schema.properties.actions.maxItems,
   sequence_ok = sequence.ok,
   sequence_executed = sequence_result.executed,
-  sequence_stopped_on_error = sequence_result.stoppedOnError,
+  sequence_stopped_on_error = sequence_result.stopped_on_error,
   click_ok = click.ok,
   click_image = click.result and click.result.image or "",
   click_button = click_params.button,
-  click_count = click_params.clickCount,
+  click_count = click_params.click_count,
   click_left = click_params.rect and click_params.rect.left or 0,
   drag_ok = drag.ok,
   drag_image = drag.result and drag.result.image or "",
   drag_from = drag_params.from,
   drag_to = drag_params.to,
-  drag_duration = drag_params.durationMs,
+  drag_duration = drag_params.duration_ms,
   observe_ok = observed.ok,
   observe_image = observed.result and observed.result.image or "",
   observe_has_coordinate = observed.result and observed.result.coordinate ~= nil,

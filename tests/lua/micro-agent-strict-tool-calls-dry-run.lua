@@ -89,7 +89,7 @@ local function run_pseudo_tool_case()
     return {
       message = {
         role = "assistant",
-        content = '<screenshot>{"maxDimension":900}',
+        content = '<screenshot>{"max_dimension":900}',
         tool_calls = {},
       },
     }
@@ -186,7 +186,7 @@ local function run_reasoning_only_recovery_case()
     requests[#requests + 1] = request
     if #requests == 1 then
       return {
-        finishReason = "length",
+        finish_reason = "length",
         usage = { completion_tokens = 1600 },
         message = {
           role = "assistant",

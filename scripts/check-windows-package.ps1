@@ -2,7 +2,9 @@
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path -Parent $PSScriptRoot
-$msi = @(Get-ChildItem "$root/dist" -Filter "*.msi")
+$version = ((cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq "compute-desktop").version
+$dist = Join-Path $root "dist/v$version"
+$msi = @(Get-ChildItem $dist -Filter "*.msi")
 if ($msi.Count -ne 1) { throw "Expected one MSI in dist" }
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $database = $installer.OpenDatabase($msi[0].FullName, 0)
@@ -15,8 +17,8 @@ foreach ($name in 'compute.exe', 'compute-desktop.exe') {
 }
 
 $stage = Join-Path $root ("target/package/check-" + [guid]::NewGuid())
-Expand-Archive -LiteralPath "$root/dist/compute-windows-x64.zip" -DestinationPath $stage
-foreach ($name in 'compute.exe', 'compute-desktop.exe','docs/migration.md','examples/hello.lua') {
+Expand-Archive -LiteralPath "$dist/compute-windows-x64.zip" -DestinationPath $stage
+foreach ($name in 'compute.exe', 'compute-desktop.exe','docs/migration.md','docs/protocol.md','examples/hello.lua') {
     if (!(Test-Path -LiteralPath "$stage/$name" -PathType Leaf)) { throw "ZIP missing $name" }
 }
 $variables = @{}
@@ -29,14 +31,21 @@ try {
     $env:COMPUTE_LOG = "off"
     $env:COMPUTE_SESSION = "portable"
     $env:COMPUTE_TOKEN = $null
-    $schema = .\compute.exe --json app schema desktop | ConvertFrom-Json
-    if (!$schema.data.commands.status -or !$schema.data.commands.click) { throw "Bundled app schema failed" }
-    $job = .\compute.exe --json app run examples/hello.lua greet --async --name Ada | ConvertFrom-Json
+    $desktop=Start-Process -FilePath "$stage/compute-desktop.exe" -ArgumentList "--smoke-test" -PassThru -WindowStyle Hidden
+    if (!$desktop.WaitForExit(30000)) {
+        $desktop.Kill()
+        throw "Settings timed out during startup"
+    }
+    if ($desktop.ExitCode -ne 0) { throw "Settings failed to start ($($desktop.ExitCode))" }
+    if ((.\compute.exe --version) -ne "compute $version") { throw "Unexpected CLI version" }
+    $schema = .\compute.exe --json workflow schema desktop | ConvertFrom-Json
+    if (!$schema.data.commands.status -or !$schema.data.commands.click) { throw "Bundled workflow schema failed" }
+    $job = .\compute.exe --json workflow run examples/hello.lua greet --async --name Ada | ConvertFrom-Json
     $answer = .\compute.exe --json operation result $job.data.id --wait 15 | ConvertFrom-Json
     if ($answer.data.result.greeting -ne "Hello, Ada!") { throw "Portable app execution failed" }
     $lease = .\compute.exe --json session status | ConvertFrom-Json
     if ($lease.data.active -ne $false) { throw "Lease leaked after execution" }
-    Write-Output "MSI and ZIP include both binaries. Bundled schema, portable worker, async result and lease release passed."
+    Write-Output "MSI and ZIP include both binaries. Settings startup, bundled schema, portable worker, async result and lease release passed."
 } finally {
     try {
         if (Test-Path -LiteralPath "$stage/data/daemon.id") { .\compute.exe --json daemon stop }

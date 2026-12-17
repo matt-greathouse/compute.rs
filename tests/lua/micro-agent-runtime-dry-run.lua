@@ -19,7 +19,7 @@ local timeout_agent = ac.micro_agent.define({
   name = "unit.runtime-timeout",
   system = "Use tools.",
   max_steps = 3,
-  maxRuntimeMs = 1000,
+  max_runtime_ms = 1000,
   tools = { ac.tools.done() },
 })
 local timeout_result = timeout_agent:run_loop({

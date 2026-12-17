@@ -8,5 +8,5 @@ local params = ac.trace[1].steps[1].params
 return {
   method = ac.trace[1].steps[1].method,
   keys = params.keys,
-  hold_ms = params.holdMs,
+  hold_ms = params.hold_ms,
 }

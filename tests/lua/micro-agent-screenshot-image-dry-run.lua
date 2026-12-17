@@ -13,7 +13,7 @@ local replies = {
           ["function"] = {
             name = "screenshot",
             arguments = ac.json.encode({
-              maxDimension = 900,
+              max_dimension = 900,
             }),
           },
         },
@@ -51,7 +51,7 @@ function ctx:screenshot(args)
     ok = true,
     data = {
       path = "/tmp/micro-agent-shot.png",
-      maxDimension = args.maxDimension,
+      max_dimension = args.max_dimension,
     },
   }
 end

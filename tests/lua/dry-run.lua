@@ -11,5 +11,5 @@ return {
   requested = ac.trace[1].response.data.requested,
   executed = ac.trace[1].response.data.executed,
   failed = ac.trace[1].response.data.failed,
-  stopped_on_error = ac.trace[1].response.data.stoppedOnError,
+  stopped_on_error = ac.trace[1].response.data.stopped_on_error,
 }

@@ -21,6 +21,6 @@ return {
   rect_top = params.rect.top,
   rect_right = params.rect.right,
   rect_bottom = params.rect.bottom,
-  rect_click_x = params.rectClickXFraction,
-  rect_click_y = params.rectClickYFraction,
+  rect_click_x = params.rect_click_x_fraction,
+  rect_click_y = params.rect_click_y_fraction,
 }

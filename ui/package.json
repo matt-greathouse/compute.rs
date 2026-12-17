@@ -2,12 +2,12 @@
   "name": "compute-settings",
   "private": true,
   "type": "module",
-  "version": "0.1.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters && prettier --check src dev.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -25,5 +25,6 @@
     "vite": "^7",
     "vitest": "^4",
     "prettier": "^3"
-  }
+  },
+  "packageManager": "pnpm@11.25.0"
 }

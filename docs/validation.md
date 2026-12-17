@@ -22,9 +22,9 @@ On Linux use a graphical user session with a session bus, Secret Service, AT-SPI
 ## Local checks
 
 - The Windows Rust suite covers command parsing, protocol guards, lease expiry and contention, workflow isolation, queue cancellation, approvals, artifacts, simulated desktop actions, temporary databases, HTTP/MCP servers and a local model stub. A synthetic video test checks MP4 container output without reading the screen.
-- The original 35 Lua fixtures are included in [tests/lua](../tests/lua). Dry runs exercise the Lua layer with simulated responses. They cannot establish native backend parity. The original C++ test suite has no complete one-to-one Rust mapping yet.
+- The ported Lua fixtures and v2 examples are included in [tests/lua](../tests/lua). Dry runs exercise the Lua layer with simulated responses. They cannot establish native backend parity. The original C++ test suite has no complete one-to-one Rust mapping yet.
 - The frontend tests cover settings model validation and search. The TypeScript and production Vite build run independently of Tauri.
-- Local package checks exercise the portable CLI in a new configuration directory and read the MSI file table. The Windows installer is unsigned. A full install and uninstall have not been tested.
+- Local package checks read the MSI file table, start Settings in hidden smoke-test mode and exercise the portable CLI in a new configuration directory. The Windows installer is unsigned. A full install and uninstall have not been tested.
 - The macOS and Linux backend modules were checked in isolation on Windows with platform calls stubbed where necessary. The native dependency graph, system permissions, desktop interaction and packaging need their own OS runners.
 
 ## Checks before release
@@ -40,4 +40,4 @@ On Linux use a graphical user session with a session bus, Secret Service, AT-SPI
 
 Run `./scripts/package.ps1` in PowerShell 7. A manual workflow dispatch stages native packages. The signed option requires the repository variable `COMPUTE_UPDATE_PUBLIC_KEY` and secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. For Developer ID signing and notarization supply `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`. The workflow imports a PKCS #12 certificate into the macOS runner. Windows Authenticode signing is separate from updater signatures.
 
-Update the version in Cargo.toml and tauri.conf.json together. The manifest job assembles `latest.json` from the signed artifacts for `vVERSION`. Inspect signatures, versions, names and the resulting URLs before publishing any release. The workflow has read-only repository permissions and never publishes. Development builds without a public key disable update installation.
+Update the workspace version in Cargo.toml and refresh Cargo.lock. Tauri and the manifest script read the workspace version. Unsigned local packages go under `dist/vVERSION/`. The manifest job assembles `latest.json` from the signed artifacts for `vVERSION`. Inspect signatures, versions, names and the resulting URLs before publishing any release. The workflow has read-only repository permissions and never publishes. Development builds without a public key disable update installation.

@@ -1,7 +1,8 @@
+mod server;
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
 use compute_core::*;
-use compute_daemon as daemon;
+use compute_runtime::daemon;
 use compute_scripting::{Job, operation};
 use serde_json::{Value, json};
 use std::{
@@ -43,7 +44,32 @@ enum Cmd {
         action: String,
     },
     /// Manage exclusive desktop access
-    Session(Params),
+    #[command(subcommand)]
+    Session(Session),
+    #[command(subcommand)]
+    Desktop(Desktop),
+    #[command(subcommand)]
+    App(App),
+    #[command(subcommand)]
+    Window(Window),
+    #[command(subcommand)]
+    Screen(Screen),
+    #[command(subcommand)]
+    Observe(Observe),
+    #[command(subcommand)]
+    Target(Target),
+    #[command(subcommand)]
+    Mouse(Mouse),
+    #[command(subcommand)]
+    Keyboard(Keyboard),
+    #[command(subcommand)]
+    Clipboard(Clipboard),
+    #[command(subcommand)]
+    Image(Image),
+    #[command(subcommand)]
+    Browser(Browser),
+    #[command(subcommand)]
+    Model(Model),
     /// Print desktop lease activity in Prometheus text format
     Metrics,
     /// Run a program with an inherited desktop lease. Child output passes through directly.
@@ -53,17 +79,7 @@ enum Cmd {
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         argv: Vec<std::ffi::OsString>,
     },
-    /// Snapshot, screenshot, state, wake, wait or inspect permissions
-    Desktop(Params),
-    /// Click, move, drag, scroll, type or press a chord
-    Input(Params),
-    /// Read, write or paste
-    Clipboard(Params),
-    Window(Params),
-    Target(Params),
-    Observe(Params),
-    Image(Params),
-    Browser(Params),
+
     /// Invoke any method by protocol name
     Call(Params),
     /// Execute JSON steps from stdin
@@ -86,9 +102,9 @@ enum Cmd {
         args: Vec<String>,
     },
     /// Discover or execute a registered app or a local Lua file
-    App {
+    Workflow {
         #[command(subcommand)]
-        action: App,
+        action: Workflow,
     },
     /// Get, result, cancel, approve or deny
     Operation {
@@ -102,18 +118,12 @@ enum Cmd {
         #[arg(long)]
         note: Option<String>,
     },
-    /// Serve configured applications or a single file at /v1 and /mcp
-    Serve {
-        app: Option<String>,
-        #[arg(long)]
-        listen: Option<SocketAddr>,
-    },
-    /// Path, show, init or test model configuration
+    #[command(subcommand)]
+    Server(Server),
+    /// Path, show or init configuration
     Config {
-        #[arg(value_parser=["path","show","init","test"])]
+        #[arg(value_parser=["path","show","init"])]
         action: String,
-        #[arg(long)]
-        profile: Option<String>,
     },
     Doctor,
     Schema,
@@ -136,7 +146,7 @@ struct Params {
     args: Vec<String>,
 }
 #[derive(Subcommand)]
-enum App {
+enum Workflow {
     Schema {
         app: String,
     },
@@ -154,28 +164,112 @@ enum App {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    Launch {
-        query: String,
-    },
-    Active,
-    ActivatePid {
-        pid: u32,
-    },
 }
-fn camel(k: &str) -> String {
-    let mut iter = k.split('-');
-    let mut name = iter.next().unwrap_or("").to_owned();
-    for part in iter {
-        let mut chars = part.chars();
-        if let Some(c) = chars.next() {
-            name.extend(c.to_uppercase());
-            name.push_str(chars.as_str());
+
+#[derive(Args)]
+struct Flags {
+    /// Parameters as --name value pairs, or --params JSON
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<String>,
+}
+
+macro_rules! group {
+    ($name:ident { $($variant:ident => $method:literal),* })=>{
+        #[derive(Subcommand)]
+        enum $name { $($variant(Flags),)* }
+        impl $name {
+            fn invoke(self, call:impl Fn(&str,Value)->Result<Value>)->Result<Value>{
+                match self { $(Self::$variant(p)=>call($method,parse(&p.args)?),)* }
+            }
         }
     }
-    name
 }
+group!(Session {
+    Acquire => "session.acquire",
+    Resume => "session.resume",
+    Renew => "session.renew",
+    Release => "session.release",
+    Status => "session.status",
+    Metrics => "session.metrics",
+    Events => "session.events"
+});
+group!(Desktop {
+    Status => "desktop.status",
+    Wake => "desktop.wake",
+    State => "desktop.state",
+    Permissions => "desktop.permissions",
+    OpenPermissions => "desktop.open_permissions",
+    Wait => "desktop.wait"
+});
+group!(App {
+    Active => "app.active",
+    Launch => "app.launch",
+    Activate => "app.activate"
+});
+group!(Window {
+    Active => "window.active",
+    List => "window.list",
+    Activate => "window.activate",
+    Close => "window.close",
+    Bounds => "window.bounds"
+});
+group!(Screen {
+    Snapshot => "screen.snapshot",
+    Capture => "screen.capture"
+});
+group!(Observe {
+    Events => "observe.events",
+    Frames => "observe.frames"
+});
+group!(Target {
+    Get => "target.get",
+    Find => "target.find",
+    Resolve => "target.resolve",
+    Explain => "target.explain"
+});
+group!(Mouse {
+    Click => "mouse.click",
+    Down => "mouse.down",
+    Up => "mouse.up",
+    Move => "mouse.move",
+    Drag => "mouse.drag",
+    Scroll => "mouse.scroll"
+});
+group!(Keyboard {
+    Press => "keyboard.press",
+    Type => "keyboard.type"
+});
+group!(Clipboard {
+    Read => "clipboard.read",
+    Write => "clipboard.write",
+    Paste => "clipboard.paste"
+});
+group!(Image {
+    Info => "image.info",
+    Split => "image.split"
+});
+group!(Browser {
+    Open => "browser.open",
+    Inspect => "browser.inspect"
+});
+group!(Model {
+    Chat => "model.chat",
+    Test => "model.test"
+});
+
+#[derive(Subcommand)]
+enum Server {
+    /// Serve registered apps, or one Lua file, until interrupted
+    Start {
+        app: Option<String>,
+        #[arg(long)]
+        listen: Option<SocketAddr>,
+    },
+}
+
 fn parse(args: &[String]) -> Result<Value> {
     let mut p = json!({});
+    let count = args.len();
     let mut args = args.iter().peekable();
     while let Some(a) = args.next() {
         let flag = a.strip_prefix("--").context("use --name value arguments")?;
@@ -187,11 +281,15 @@ fn parse(args: &[String]) -> Result<Value> {
             (flag, "true")
         };
         if key == "params" {
+            ensure!(
+                count == if flag.contains('=') { 1 } else { 2 },
+                "choose --params or individual arguments"
+            );
             p = serde_json::from_str(raw)?;
             ensure!(p.is_object(), "params must be an object");
             continue;
         }
-        let name = camel(key);
+        let name = key.replace('-', "_");
         ensure!(p.get(&name).is_none(), "duplicate argument {name}");
         p[name] = if matches!(
             key,
@@ -226,13 +324,21 @@ fn execute(cli: Cli) -> Result<Value> {
     ensure!(valid_name(session), "invalid session");
     let token = cli.token;
     let call = |m: &str, p: Value| -> Result<Value> {
+        if m == "model.test" {
+            return Ok(ok(compute_inference::test(
+                &Settings::load()?,
+                p["profile"].as_str(),
+                None,
+            )?));
+        }
+        protocol::Command::parse(m, &p)?;
         if !cli.no_start {
             daemon::ensure_started(&exe)?;
         }
         let owned = token.is_none()
-            && !matches!(m, "ping" | "shutdown" | "schema" | "capabilities")
-            && (m != "permissions" || p["request"] == true)
-            && !m.starts_with("control_session_");
+            && !matches!(m, "ping" | "daemon.stop" | "schema" | "capabilities")
+            && (m != "desktop.permissions" || p["request"] == true)
+            && !m.starts_with("session.");
         let key = if owned {
             Some(daemon::acquire(session, "cli", 0)?)
         } else {
@@ -244,17 +350,7 @@ fn execute(cli: Cli) -> Result<Value> {
         }
         r
     };
-    let group = |prefix: &str, params: Params| {
-        let m = params.method.replace('-', "_");
-        let name = match (prefix, m.as_str()) {
-            ("input", "move" | "drag" | "down" | "up") => format!("mouse_{m}"),
-            ("desktop", "session_state" | "wake") => format!("desktop_{m}"),
-            ("browser", "open") => "open_url".to_string(),
-            ("desktop" | "input" | "", _) => m,
-            _ => format!("{prefix}_{m}"),
-        };
-        call(&name, parse(&params.args)?)
-    };
+
     match cli.command {
         Cmd::Exec { wait_ms, argv } => {
             if !cli.no_start {
@@ -265,7 +361,7 @@ fn execute(cli: Cli) -> Result<Value> {
                 Some(k) => {
                     data(daemon::send(&Request::new(
                         session,
-                        "control_session_renew",
+                        "session.renew",
                         json!({}),
                         Some(k.clone()),
                     ))?)?;
@@ -295,10 +391,10 @@ fn execute(cli: Cli) -> Result<Value> {
                 Ok(Value::Null)
             }
             "start" => Ok(ok(daemon::ensure_started(&exe)?)),
-            "stop" => daemon::send(&Request::new(session, "shutdown", json!({}), None)),
+            "stop" => daemon::send(&Request::new(session, "daemon.stop", json!({}), None)),
             _ => Ok(ok(daemon::ping()?)),
         },
-        Cmd::Config { action, profile } => {
+        Cmd::Config { action } => {
             let path = home()?.join("config.toml");
             match action.as_str() {
                 "path" => Ok(ok(json!({"path":path}))),
@@ -307,16 +403,12 @@ fn execute(cli: Cli) -> Result<Value> {
                     Settings::default().save()?;
                     Ok(ok(json!({"path":path})))
                 }
-                "test" => Ok(ok(compute_inference::chat(
-                    &Settings::load()?,
-                    &json!({"profile":profile,"messages":[{"role":"user","content":"Reply with OK"}],"max_tokens":10}),
-                    None,
-                )?)),
+
                 _ => Ok(ok(json!(Settings::load()?))),
             }
         }
-        Cmd::Serve { app, listen } => {
-            compute_server::serve(app, listen)?;
+        Cmd::Server(Server::Start { app, listen }) => {
+            server::serve(app, listen)?;
             Ok(Value::Null)
         }
         Cmd::Run {
@@ -340,16 +432,13 @@ fn execute(cli: Cli) -> Result<Value> {
             }
             j.run(false)
         }
-        Cmd::App { action } => match action {
-            App::Launch { query } => call("app_launch", json!({"query":query})),
-            App::Active => call("app_active", json!({})),
-            App::ActivatePid { pid } => call("app_activate_pid", json!({"pid":pid})),
-            App::Schema { app } => {
+        Cmd::Workflow { action } => match action {
+            Workflow::Schema { app } => {
                 let mut j = job(&app)?;
                 j.schema = true;
                 j.run(false)
             }
-            App::Run {
+            Workflow::Run {
                 app,
                 command,
                 dry_run,
@@ -387,7 +476,8 @@ fn execute(cli: Cli) -> Result<Value> {
             );
             let start = std::time::Instant::now();
             loop {
-                let state = operation(id, &action, &json!({"approvalId":approval_id,"note":note}))?;
+                let state =
+                    operation(id, &action, &json!({"approval_id":approval_id,"note":note}))?;
                 if state["data"]["status"] != "running" || start.elapsed().as_secs() >= wait {
                     break Ok(state);
                 }
@@ -395,7 +485,7 @@ fn execute(cli: Cli) -> Result<Value> {
             }
         }
         Cmd::Metrics => {
-            let v = data(call("control_session_metrics", json!({}))?)?;
+            let v = data(call("session.metrics", json!({}))?)?;
             if cli.json {
                 return Ok(ok(v));
             }
@@ -404,7 +494,7 @@ fn execute(cli: Cli) -> Result<Value> {
         }
         Cmd::Batch { keep_going } => {
             let steps: Value = serde_json::from_reader(io::stdin().take(32 * 1024 * 1024))?;
-            call("batch", json!({"steps":steps,"stopOnError":!keep_going}))
+            call("batch", json!({"steps":steps,"stop_on_error":!keep_going}))
         }
         Cmd::Ping => call("ping", json!({})),
         Cmd::Schema => call("schema", json!({})),
@@ -412,16 +502,20 @@ fn execute(cli: Cli) -> Result<Value> {
         Cmd::Doctor => Ok(ok(
             json!({"version":env!("CARGO_PKG_VERSION"),"platform":std::env::consts::OS,"home":home()?,"settings":Settings::load().is_ok(),"daemon":daemon::ping().ok(),"permissions":compute_platform::permissions(false).ok()}),
         )),
-        Cmd::Session(p) => group("control_session", p),
-        Cmd::Input(p) => group("input", p),
-        Cmd::Desktop(p) => group("desktop", p),
-        Cmd::Window(p) => group("window", p),
-        Cmd::Browser(p) => group("browser", p),
-        Cmd::Image(p) => group("image", p),
-        Cmd::Target(p) => group("target", p),
-        Cmd::Observe(p) => group("observe", p),
-        Cmd::Clipboard(p) => group("clipboard", p),
-        Cmd::Call(p) => group("", p),
+        Cmd::Session(action) => action.invoke(call),
+        Cmd::Desktop(action) => action.invoke(call),
+        Cmd::App(action) => action.invoke(call),
+        Cmd::Window(action) => action.invoke(call),
+        Cmd::Screen(action) => action.invoke(call),
+        Cmd::Observe(action) => action.invoke(call),
+        Cmd::Target(action) => action.invoke(call),
+        Cmd::Mouse(action) => action.invoke(call),
+        Cmd::Keyboard(action) => action.invoke(call),
+        Cmd::Clipboard(action) => action.invoke(call),
+        Cmd::Image(action) => action.invoke(call),
+        Cmd::Browser(action) => action.invoke(call),
+        Cmd::Model(action) => action.invoke(call),
+        Cmd::Call(p) => call(&p.method, parse(&p.args)?),
     }
 }
 fn metrics(session: &str, v: &Value) -> String {
@@ -433,7 +527,7 @@ fn metrics(session: &str, v: &Value) -> String {
     let mut out = format!(
         "# TYPE compute_desktop_active gauge\ncompute_desktop_active {}\n# TYPE compute_lease_seconds_remaining gauge\ncompute_lease_seconds_remaining {}\n# TYPE compute_events_total counter\n",
         u8::from(v["active"] == true),
-        v["remainingMs"].as_u64().unwrap_or(0) as f64 / 1000.
+        v["remaining_ms"].as_u64().unwrap_or(0) as f64 / 1000.
     );
     if let Some(counts) = v["counts"].as_object() {
         for (kind, n) in counts {
@@ -464,12 +558,7 @@ fn child_with_lease(
             return Ok(status);
         }
         if renewed.elapsed() >= Duration::from_secs(60) {
-            let req = Request::new(
-                session,
-                "control_session_renew",
-                json!({}),
-                Some(key.to_owned()),
-            );
+            let req = Request::new(session, "session.renew", json!({}), Some(key.to_owned()));
             if let Err(err) = daemon::send(&req).and_then(data) {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -497,9 +586,26 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .with_max_level(tracing::Level::WARN)
         .init();
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|e| {
+        if e.use_stderr()
+            && std::env::args_os()
+                .take_while(|arg| arg != "--")
+                .any(|arg| arg == "--json")
+        {
+            println!("{}", error("invalid_input", e));
+            std::process::exit(2);
+        }
+        e.exit()
+    });
     let json = cli.json;
-    let r = execute(cli).unwrap_or_else(|e| error("compute_error", format!("{e:#}")));
+    let r = execute(cli).unwrap_or_else(|e| {
+        error(
+            e.downcast_ref::<ComputeError>()
+                .map(ComputeError::code)
+                .unwrap_or("compute_error"),
+            format!("{e:#}"),
+        )
+    });
     if r.is_null() {
         return ExitCode::SUCCESS;
     }
@@ -509,7 +615,10 @@ fn main() -> ExitCode {
     } else if r["ok"] == true {
         println!("{:#}", r["data"])
     } else {
-        eprintln!("Error: {}", r["error"].as_str().unwrap_or("command failed"));
+        eprintln!(
+            "Error: {}",
+            r["error"]["message"].as_str().unwrap_or("command failed")
+        );
     }
     if success {
         ExitCode::SUCCESS
@@ -525,7 +634,7 @@ mod tests {
         let v =
             parse(&["--x", "-5", "--text", "012", "--dry-run", "--at-offset=3"].map(String::from))
                 .unwrap();
-        assert_eq!(v, json!({"x":-5,"text":"012","dryRun":true,"atOffset":3}));
+        assert_eq!(v, json!({"x":-5,"text":"012","dry_run":true,"at_offset":3}));
     }
     #[test]
     fn duplicate_option() {
@@ -535,10 +644,18 @@ mod tests {
     fn prometheus_labels() {
         let s = metrics(
             "demo",
-            &json!({"active":true,"remainingMs":1250,"counts":{"a\"b\nc\\d":1}}),
+            &json!({"active":true,"remaining_ms":1250,"counts":{"a\"b\nc\\d":1}}),
         );
         assert!(s.contains("compute_lease_seconds_remaining 1.25"));
         assert!(s.contains(r#"kind="a\"b\nc\\d""#));
+    }
+    #[test]
+    fn every_protocol_method_has_a_cli_command() {
+        for name in protocol::METHODS {
+            let path = name.replace('_', "-");
+            Cli::try_parse_from(std::iter::once("compute").chain(path.split('.')))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
     }
     #[test]
     fn interface() {

@@ -11,7 +11,7 @@ return {
   method = step.method,
   target = step.params.target,
   button = step.params.button,
-  click_count = step.params.clickCount,
+  click_count = step.params.click_count,
   motion = step.params.motion,
-  park_before_click = step.params.parkBeforeClick,
+  park_before_click = step.params.park_before_click,
 }

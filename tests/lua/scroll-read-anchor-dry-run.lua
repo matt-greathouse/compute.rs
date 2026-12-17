@@ -14,8 +14,8 @@ return {
   dx = step.params.dx,
   at = step.params.at,
   anchor = step.params.anchor,
-  center_anchor = step.params.centerAnchor,
-  focus_app = step.params.focusApp,
-  at_offset_x = step.params.atOffsetX,
-  at_offset_y = step.params.atOffsetY,
+  center_anchor = step.params.center_anchor,
+  focus_app = step.params.focus_app,
+  at_offset_x = step.params.at_offset_x,
+  at_offset_y = step.params.at_offset_y,
 }

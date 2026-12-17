@@ -149,7 +149,7 @@ fixture!(
     permission,
     "permissions-open-settings-dry-run",
     "/open_method",
-    "open_permissions"
+    "desktop.open_permissions"
 );
 fixture!(press, "press-hold-dry-run", "/hold_ms", 250);
 fixture!(region, "screenshot-region-dry-run", "/height", 200);
@@ -196,12 +196,18 @@ fn native_batch() {
     assert_eq!(env.run(&["session", "status"])["active"], false)
 }
 #[test]
-fn rejects_missing_provider() {
+fn rejects_inline_provider_credentials() {
     let env = Sandbox::new();
     let v = env.run(&["run", "tests/lua/allow-error.lua"]);
     assert_eq!(v["result"]["ok"], false);
+    assert_eq!(v["result"]["code"], "invalid_input");
     let r = env.request(&["run", "tests/lua/named-batch-error.lua"]);
-    assert!(r["error"].as_str().unwrap().contains("needs-key"))
+    assert!(
+        r["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("needs-key")
+    )
 }
 #[test]
 fn schema() {
@@ -211,10 +217,10 @@ fn schema() {
         "tests/lua/app-secondary.lua",
         "examples/mac/reminders.lua",
     ] {
-        assert!(e.run(&["app", "schema", path])["commands"].is_object())
+        assert!(e.run(&["workflow", "schema", path])["commands"].is_object())
     }
     assert_eq!(
-        e.request(&["app", "schema", "tests/lua/app-reserved-command.lua"])["ok"],
+        e.request(&["workflow", "schema", "tests/lua/app-reserved-command.lua"])["ok"],
         false
     )
 }
@@ -222,18 +228,18 @@ fn schema() {
 fn echo_and_validation() {
     let e = Sandbox::new();
     let file = "tests/lua/app-basic.lua";
-    let v = e.run(&["app", "run", file, "echo", "--message", "hello"]);
+    let v = e.run(&["workflow", "run", file, "echo", "--message", "hello"]);
     assert_eq!(
         v["result"],
         json!({"message":"hello","count":1,"loud":false})
     );
     assert_eq!(
-        e.request(&["app", "run", file, "echo"])["code"],
+        e.request(&["workflow", "run", file, "echo"])["error"]["code"],
         "invalid_input"
     );
     assert_eq!(
         e.request(&[
-            "app",
+            "workflow",
             "run",
             file,
             "echo",
@@ -248,7 +254,7 @@ fn echo_and_validation() {
 #[test]
 fn artifacts() {
     let e = Sandbox::new();
-    let v = e.run(&["app", "run", "tests/lua/app-artifact.lua", "write"]);
+    let v = e.run(&["workflow", "run", "tests/lua/app-artifact.lua", "write"]);
     let p = PathBuf::from(v["result"]["path"].as_str().unwrap());
     // On macOS the temporary directory may point through /var to /private/var.
     let root = e.root().canonicalize().unwrap();
@@ -273,7 +279,7 @@ fn deferred() {
 fn approval() {
     let e = Sandbox::new();
     let r = e.run(&[
-        "app",
+        "workflow",
         "run",
         "tests/lua/app-approval.lua",
         "needs-approval",
@@ -308,7 +314,7 @@ fn approval() {
 fn cancel() {
     let e = Sandbox::new();
     let r = e.run(&[
-        "app",
+        "workflow",
         "run",
         "tests/lua/app-basic.lua",
         "slow",
@@ -326,7 +332,7 @@ fn cancel_queued_job_before_it_can_run() {
     let e = Sandbox::new();
     let lease = e.run(&["session", "acquire", "--owner", "other"]);
     let job = e.run(&[
-        "app",
+        "workflow",
         "run",
         "tests/lua/app-artifact.lua",
         "write",
@@ -373,20 +379,23 @@ fn failed_exec_releases_lease() {
 fn sync_approval_fails_promptly() {
     let e = Sandbox::new();
     let response = e.request(&[
-        "app",
+        "workflow",
         "run",
         "tests/lua/app-approval.lua",
         "needs-approval",
         "--message",
         "demo",
     ]);
-    assert_eq!(response["code"], "approval_requires_async", "{response}");
+    assert_eq!(
+        response["error"]["code"], "approval_requires_async",
+        "{response}"
+    );
 }
 #[test]
 fn deny_prevents_later_approval() {
     let e = Sandbox::new();
     let r = e.run(&[
-        "app",
+        "workflow",
         "run",
         "tests/lua/app-approval.lua",
         "needs-approval",
@@ -411,14 +420,14 @@ fn deny_prevents_later_approval() {
         false
     );
     let response = e.request(&["operation", "result", id, "--wait", "10"]);
-    assert_eq!(response["code"], "approval_denied", "{response}");
+    assert_eq!(response["error"]["code"], "approval_denied", "{response}");
     assert_eq!(e.run(&["session", "status"])["active"], false);
 }
 #[test]
 fn cancellation_during_approval() {
     let e = Sandbox::new();
     let r = e.run(&[
-        "app",
+        "workflow",
         "run",
         "tests/lua/app-approval.lua",
         "needs-approval",
@@ -436,7 +445,7 @@ fn cancellation_during_approval() {
     );
     let cancelled = e.run(&["operation", "get", id, "--wait", "10"]);
     assert_eq!(cancelled["status"], "cancelled");
-    assert_eq!(cancelled["cancelRequested"], true);
+    assert_eq!(cancelled["cancel_requested"], true);
     assert_eq!(e.run(&["session", "status"])["active"], false);
 }
 #[test]
@@ -448,7 +457,7 @@ fn command_log_and_trace_redact_api_keys() {
         .env("COMPUTE_LOG", "on")
         .env("COMPUTE_LOG_FILE", &log)
         .args([
-            "app",
+            "workflow",
             "run",
             "tests/lua/app-basic.lua",
             "echo",
@@ -461,7 +470,7 @@ fn command_log_and_trace_redact_api_keys() {
         .unwrap();
     let v: Value = serde_json::from_slice(&run.stdout).unwrap();
     assert!(run.status.success(), "{v}");
-    let id = v["data"]["operationId"].as_str().unwrap();
+    let id = v["data"]["operation_id"].as_str().unwrap();
     let trace = e.root().join("operations").join(id).join("trace.jsonl");
     for file in [log, trace] {
         let text = std::fs::read_to_string(file).unwrap();
@@ -477,4 +486,113 @@ fn config_init_preserves_existing_settings() {
     std::fs::write(&p, "theme='dark'").unwrap();
     assert_eq!(e.request(&["config", "init"])["ok"], false);
     assert_eq!(e.run(&["config", "show"])["theme"], "dark");
+}
+
+#[test]
+fn json_roundtrip() {
+    let data = Sandbox::new().run(&["run", "tests/lua/json-roundtrip.lua", "--dry-run"]);
+    assert_eq!(
+        data["result"],
+        json!({"name":"café🌱","a":[1,null,3],"b":null,"c":[],"d":{}})
+    );
+}
+
+#[test]
+fn params_conflict_in_both_orders() {
+    for args in [
+        ["--params", "{}", "--delay-ms", "0"],
+        ["--delay-ms", "0", "--params", "{}"],
+    ] {
+        let s = Sandbox::new();
+        let mut command = s.cmd();
+        let out = command
+            .args(["call", "desktop.wait"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("params")
+                || String::from_utf8_lossy(&out.stderr).contains("params")
+        );
+    }
+}
+
+#[test]
+fn health_and_renewal_remain_responsive_during_wait() {
+    let s = Sandbox::new();
+    let acquired = s.run(&["session", "acquire"]);
+    let token = acquired["session"]["token"].as_str().unwrap();
+    let mut child = s
+        .cmd()
+        .args(["--token", token, "desktop", "wait", "--delay-ms", "2000"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Leave time for the child to submit its blocking action.
+    sleep(Duration::from_millis(200));
+    let start = Instant::now();
+    s.run(&["--no-start", "ping"]);
+    let elapsed = start.elapsed();
+    s.run(&["--no-start", "--token", token, "session", "renew"]);
+    assert!(child.try_wait().unwrap().is_none());
+    assert!(child.wait().unwrap().success());
+    s.run(&["--token", token, "session", "release"]);
+    assert!(elapsed < Duration::from_millis(250), "{elapsed:?}");
+}
+
+#[test]
+fn cli_usage_errors_have_a_json_envelope() {
+    let e = Sandbox::new();
+    let response = e.request(&["mouse", "unknown-action"]);
+    assert_eq!(response["error"]["code"], "invalid_input");
+    assert!(!e.root().join("daemon.id").exists());
+}
+
+#[test]
+fn v2_lua_cli_and_schema_agree() {
+    let e = Sandbox::new();
+    let dry = e.run(&["run", "tests/lua/v2.lua", "--dry-run"]);
+    assert_eq!(dry["result"]["calls"], 12);
+    for trace in dry["trace"].as_array().unwrap() {
+        for step in trace["steps"].as_array().unwrap() {
+            compute_core::protocol::Command::parse(
+                step["method"].as_str().unwrap(),
+                &step["params"],
+            )
+            .unwrap();
+        }
+    }
+    let wrong = e.request(&["mouse", "click", "--button", "unknown"]);
+    assert_eq!(wrong["error"]["code"], "invalid_input");
+    assert!(!e.root().join("daemon.id").is_file());
+    let schema = e.run(&["schema"]);
+    assert_eq!(schema["version"], 2);
+    assert!(schema["schemas"]["keyboard.type"]["properties"]["text"].is_object());
+    let result = e.run(&[
+        "workflow",
+        "run",
+        "examples/hello.lua",
+        "greet",
+        "--name",
+        "Ada",
+    ]);
+    assert_eq!(result["result"]["greeting"], "Hello, Ada!");
+}
+#[test]
+fn abandoned_operation_reaches_a_terminal_state() {
+    let e = Sandbox::new();
+    let id = uuid::Uuid::new_v4().to_string();
+    let dir = e.root().join("operations").join(&id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("operation.json"),
+        json!({"id":id,"status":"running","started":0}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(e.run(&["operation", "get", &id])["status"], "failed");
+    assert_eq!(
+        e.request(&["operation", "result", &id])["error"]["code"],
+        "supervisor_lost"
+    );
 }

@@ -14,8 +14,8 @@ local store = {
 
 local tools = ac.tools.desktop_app("UnitApp", {
   store = store,
-  frontmostWindowOnly = true,
-  requireScreenshot = true,
+  frontmost_window_only = true,
+  require_screenshot = true,
 })
 
 local click = tools[2].handler({}, {
@@ -30,7 +30,7 @@ local click = tools[2].handler({}, {
 local click_params = ac.trace[2].steps[1].params
 local missing = ac.tools.click_box({
   store = {},
-  requireScreenshot = true,
+  require_screenshot = true,
 }).handler({}, {
   rect = {
     left = 0.1,
@@ -42,8 +42,8 @@ local missing = ac.tools.click_box({
 
 local model_grid_click = ac.tools.click_box({
   store = store,
-  requireScreenshot = true,
-  coordinateSpace = "model_1000",
+  require_screenshot = true,
+  coordinate_space = "model_1000",
 }).handler({}, {
   rect = {
     left = 250,
@@ -55,7 +55,7 @@ local model_grid_click = ac.tools.click_box({
 local model_grid_click_params = ac.trace[#ac.trace].steps[1].params
 local array_click = ac.tools.click_box({
   store = store,
-  requireScreenshot = true,
+  require_screenshot = true,
 }).handler({}, {
   rect = { 100, 50, 200, 100 },
 })
@@ -72,24 +72,24 @@ local helper_response = ac.response.data({
   },
 })
 local helper_state = ac.desktop.screenshot_state({ width = 100, height = 50 }, {
-  coordinateSpace = "model_1000",
+  coordinate_space = "model_1000",
 })
 local inputless = ac.tool.inputless("unit_no_input", "No input unit tool", function()
   return ac.tool_result.done({ value = "done" })
 end).handler({}, {})
 local typed_screenshot = ac.desktop.type_and_screenshot("abc", store, {
-  maxDimension = 640,
-  frontmostWindowOnly = true,
+  max_dimension = 640,
+  frontmost_window_only = true,
 })
 local pressed_screenshot = ac.desktop.press_and_screenshot("esc", store, {
-  allowError = true,
-  maxDimension = 640,
-  frontmostWindowOnly = true,
+  allow_error = true,
+  max_dimension = 640,
+  frontmost_window_only = true,
 })
 local current_screenshot = ac.desktop.screenshot_result(store, {
   reason = "already handled",
-  maxDimension = 640,
-  frontmostWindowOnly = true,
+  max_dimension = 640,
+  frontmost_window_only = true,
 })
 local vision_progress = {}
 local vision_ctx = {}
@@ -101,16 +101,16 @@ local vision = ac.desktop.vision_task(vision_ctx, {
   app = "UnitApp",
   owner = "unit.desktop",
   purpose = "unit vision",
-  launchStep = "launch-unit",
-  screenshotStep = "screenshot-unit",
-  focusTimeoutMs = 1234,
-  focusPollMs = 111,
+  launch_step = "launch-unit",
+  screenshot_step = "screenshot-unit",
+  focus_timeout_ms = 1234,
+  focus_poll_ms = 111,
   store = vision_store,
   screenshot = {
-    maxDimension = 500,
-    frontmostWindowOnly = true,
+    max_dimension = 500,
+    frontmost_window_only = true,
   },
-  coordinateSpace = "model_1000",
+  coordinate_space = "model_1000",
   data = {
     value = "seen",
   },
@@ -118,7 +118,7 @@ local vision = ac.desktop.vision_task(vision_ctx, {
 
 return {
   tool_count = #tools,
-  screenshot_frontmost_default = tools[1].input.properties.frontmostWindowOnly.default,
+  screenshot_frontmost_default = tools[1].input.properties.frontmost_window_only.default,
   click_ok = click.ok,
   focus_method = ac.trace[1].steps[1].method,
   click_method = ac.trace[2].steps[1].method,
@@ -127,8 +127,8 @@ return {
   rect_top = click_params.rect.top,
   rect_right = click_params.rect.right,
   rect_bottom = click_params.rect.bottom,
-  rect_click_x = click_params.rectClickXFraction,
-  rect_click_y = click_params.rectClickYFraction,
+  rect_click_x = click_params.rect_click_x_fraction,
+  rect_click_y = click_params.rect_click_y_fraction,
   missing_ok = missing.ok,
   missing_code = missing.error.code,
   model_grid_click_ok = model_grid_click.ok,

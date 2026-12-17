@@ -1,5 +1,8 @@
+mod errors;
+pub mod protocol;
 use anyhow::{Context, Result, ensure};
 use directories::ProjectDirs;
+pub use errors::ComputeError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -21,7 +24,8 @@ pub fn now() -> i64 {
 }
 pub fn valid_name(s: &str) -> bool {
     !s.is_empty()
-        && s.len() <= 80
+        && s.len() <= 70
+        && !matches!(s, "__proto__" | "constructor" | "prototype" | "operation")
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
@@ -43,7 +47,7 @@ pub fn home() -> Result<PathBuf> {
         ProjectDirs::from("", "", "compute")
             .context("cannot resolve configuration directory")?
             .config_dir()
-            .to_owned()
+            .join("v2")
     };
     private_dir(&p)?;
     Ok(dunce::canonicalize(p)?)
@@ -62,8 +66,11 @@ pub fn write_json(path: &Path, data: &Value) -> Result<()> {
     atomic(path, &serde_json::to_vec(data)?)
 }
 pub fn secret(name: &str) -> Result<keyring::Entry> {
-    ensure!(valid_name(name), "invalid secret name");
-    Ok(keyring::Entry::new("compute.rs", name)?)
+    ensure!(
+        name == "server-token" || name.strip_prefix("key-").is_some_and(valid_name),
+        "invalid secret name"
+    );
+    Ok(keyring::Entry::new("compute.rs.v2", name)?)
 }
 pub fn credential(name: &str) -> Result<Option<String>> {
     let var = format!("COMPUTE_{}", name.to_uppercase().replace('-', "_"));
@@ -77,9 +84,10 @@ pub fn credential(name: &str) -> Result<Option<String>> {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, ts_rs::TS)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    #[ts(type = "\"system\" | \"light\" | \"dark\"")]
     pub theme: String,
     pub start_at_login: bool,
     pub active: String,
@@ -94,17 +102,19 @@ pub struct Settings {
     pub recording: bool,
     pub retention_days: u32,
 }
-#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub provider: String,
     pub model: String,
     pub temperature: f64,
+    #[ts(type = "number")]
     pub timeout: u64,
     #[serde(default)]
+    #[ts(type = "Record<string, unknown>")]
     pub parameters: BTreeMap<String, Value>,
 }
-#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
 pub struct Provider {
     pub endpoint: String,
@@ -253,15 +263,21 @@ pub struct Request {
     pub params: Value,
     #[serde(default)]
     pub token: Option<String>,
+    #[serde(default)]
+    pub deadline_ms: Option<i64>,
+    #[serde(default)]
+    pub operation_id: Option<uuid::Uuid>,
 }
 impl Request {
     pub fn new(session: &str, method: &str, params: Value, token: Option<String>) -> Self {
         Self {
-            version: 1,
+            version: protocol::VERSION,
             session: session.into(),
             method: method.into(),
             params,
             token,
+            deadline_ms: None,
+            operation_id: None,
         }
     }
 }
@@ -269,13 +285,13 @@ pub fn ok(data: Value) -> Value {
     json!({"ok":true,"data":data})
 }
 pub fn error(code: &str, msg: impl ToString) -> Value {
-    json!({"ok":false,"code":code,"error":msg.to_string()})
+    json!({"ok":false,"error":{"code":code,"message":msg.to_string(),"details":{}}})
 }
 pub fn data(r: Value) -> Result<Value> {
     ensure!(
         r["ok"] == true,
         "{}",
-        r["error"].as_str().unwrap_or("command failed")
+        r["error"]["message"].as_str().unwrap_or("command failed")
     );
     Ok(r["data"].clone())
 }

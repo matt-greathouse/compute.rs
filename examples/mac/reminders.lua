@@ -90,8 +90,8 @@ end
 
 local function screenshot_options()
   return {
-    maxDimension = SCREENSHOT_MAX_DIMENSION,
-    frontmostWindowOnly = true,
+    max_dimension = SCREENSHOT_MAX_DIMENSION,
+    frontmost_window_only = true,
   }
 end
 
@@ -103,18 +103,18 @@ end
 
 local function click_options()
   local opts = screenshot_options()
-  opts.coordinateSpace = COORDINATE_SPACE
-  opts.requireScreenshot = true
+  opts.coordinate_space = COORDINATE_SPACE
+  opts.require_screenshot = true
   return opts
 end
 
 local function active_app_matches(app_name)
-  local result = ac.request("app_active", {}, { allow_error = true })
+  local result = ac.request("app.active", {}, { allow_error = true })
   if not result.ok then return false, result end
   local data = ac.response.data(result)
-  local app = data.app or data.frontmostApp or data
+  local app = data.app or data.frontmost_app or data
   if type(app) ~= "table" or app.available == false then return false, result end
-  local haystack = ac.text.normalized(ac.value.string(app.name) .. " " .. ac.value.string(app.bundleId))
+  local haystack = ac.text.normalized(ac.value.string(app.name) .. " " .. ac.value.string(app.bundle_id))
   return haystack:find(ac.text.normalized(app_name), 1, true) ~= nil, result
 end
 
@@ -122,9 +122,9 @@ local function ensure_reminders_frontmost(store, reason)
   local active = active_app_matches(APP_NAME)
   if active then return true end
   ac.desktop.focus_app(APP_NAME, {
-    timeoutMs = 15000,
-    pollMs = 250,
-    allowError = true,
+    timeout_ms = 15000,
+    poll_ms = 250,
+    allow_error = true,
   })
   return false, screenshot_result(store, reason or "Reminders is not frontmost; inspect the screenshot and continue only in Reminders")
 end
@@ -151,16 +151,16 @@ local function reminders_task(ctx, purpose, store, agent)
     app = APP_NAME,
     owner = "examples.mac.reminders",
     purpose = purpose,
-    ttlMs = 180000,
-    waitMs = 30000,
-    maxRuntimeMs = 900000,
-    launchStep = "launch-reminders",
-    screenshotStep = "screenshot-reminders",
-    focusTimeoutMs = 15000,
-    focusPollMs = 250,
+    ttl_ms = 180000,
+    wait_ms = 30000,
+    max_runtime_ms = 900000,
+    launch_step = "launch-reminders",
+    screenshot_step = "screenshot-reminders",
+    focus_timeout_ms = 15000,
+    focus_poll_ms = 250,
     store = store,
     screenshot = screenshot_options(),
-    coordinateSpace = COORDINATE_SPACE,
+    coordinate_space = COORDINATE_SPACE,
     data = agent.data,
     agent = agent,
   }).result or {}
@@ -408,13 +408,13 @@ local function type_requested_reminder_text_tool(store)
 
       store.title_typed = true
 
-      local title_result = ac.request("type", { text = store.title, paste = true }, { allow_error = true })
+      local title_result = ac.request("keyboard.type", { text = store.title, paste = true }, { allow_error = true })
       if not title_result.ok then return title_result end
 
       if ac.value.string(store.notes) ~= "" then
-        local tab_result = ac.request("press", { keys = "tab" }, { allow_error = true })
+        local tab_result = ac.request("keyboard.press", { keys = "tab" }, { allow_error = true })
         if not tab_result.ok then return tab_result end
-        local notes_result = ac.request("type", { text = store.notes, paste = true }, { allow_error = true })
+        local notes_result = ac.request("keyboard.type", { text = store.notes, paste = true }, { allow_error = true })
         if not notes_result.ok then return notes_result end
         store.notes_typed = true
       end
@@ -436,9 +436,9 @@ local function finish_reminder_editing_tool(store)
       if not frontmost then return frontmost_result end
       store.finished_editing = true
       return ac.desktop.press_and_screenshot("esc", store, {
-        allowError = true,
-        maxDimension = SCREENSHOT_MAX_DIMENSION,
-        frontmostWindowOnly = true,
+        allow_error = true,
+        max_dimension = SCREENSHOT_MAX_DIMENSION,
+        frontmost_window_only = true,
       })
     end
   )
@@ -611,76 +611,76 @@ local function summarize_list(ctx, args)
   }
 end
 
-local app = ac.app({
+return ac.app {
   name = "mac.reminders",
   title = "macOS Reminders",
   version = "1.0.0",
   description = "A screenshot-guided desktop automation API for macOS Reminders.",
-})
+  commands = {
+    ["list-reminders"] = {
+      description = "List visible reminders from a Reminders list.",
+      input = {
+        list = { type = "string", required = true, description = "Reminders list name to select." },
+        limit = { type = "integer", default = 25, minimum = 1, maximum = 100 },
+      },
+      output = {
+        list = { type = "string" },
+        count = { type = "integer" },
+        reminders = reminder_array_schema(),
+      },
+      run = list_reminders,
+    },
 
-app:command("list-reminders", {
-  description = "List visible reminders from a Reminders list.",
-  input = {
-    list = { type = "string", required = true, description = "Reminders list name to select." },
-    limit = { type = "integer", default = 25, minimum = 1, maximum = 100 },
-  },
-  output = {
-    list = { type = "string" },
-    count = { type = "integer" },
-    reminders = reminder_array_schema(),
-  },
-  run = list_reminders,
-})
+    ["add-reminder"] = {
+      description = "Create a reminder in a Reminders list and verify it visually.",
+      input = {
+        list = { type = "string", required = true, description = "Reminders list name to select." },
+        title = { type = "string", required = true, description = "Reminder title to create." },
+        notes = { type = "string", default = "", description = "Optional notes text to add to the reminder." },
+        due = { type = "string", default = "", description = "Unsupported; must be empty." },
+      },
+      output = {
+        created = { type = "boolean" },
+        list = { type = "string" },
+        title = { type = "string" },
+        notes = { type = "string" },
+        due = { type = "string" },
+        visible_title = { type = "string" },
+        visible_notes = { type = "string" },
+        evidence = { type = "string" },
+      },
+      run = add_reminder,
+    },
 
-app:command("add-reminder", {
-  description = "Create a reminder in a Reminders list and verify it visually.",
-  input = {
-    list = { type = "string", required = true, description = "Reminders list name to select." },
-    title = { type = "string", required = true, description = "Reminder title to create." },
-    notes = { type = "string", default = "", description = "Optional notes text to add to the reminder." },
-    due = { type = "string", default = "", description = "Unsupported; must be empty." },
-  },
-  output = {
-    created = { type = "boolean" },
-    list = { type = "string" },
-    title = { type = "string" },
-    notes = { type = "string" },
-    due = { type = "string" },
-    visible_title = { type = "string" },
-    visible_notes = { type = "string" },
-    evidence = { type = "string" },
-  },
-  run = add_reminder,
-})
+    ["complete-reminder"] = {
+      description = "Complete a reminder by title and verify completion visually.",
+      input = {
+        title = { type = "string", required = true, description = "Reminder title to complete." },
+        list = { type = "string", default = "", description = "Optional list name to select before finding the reminder." },
+      },
+      output = {
+        completed = { type = "boolean" },
+        title = { type = "string" },
+        matched_title = { type = "string" },
+        evidence = { type = "string" },
+      },
+      run = complete_reminder,
+    },
 
-app:command("complete-reminder", {
-  description = "Complete a reminder by title and verify completion visually.",
-  input = {
-    title = { type = "string", required = true, description = "Reminder title to complete." },
-    list = { type = "string", default = "", description = "Optional list name to select before finding the reminder." },
-  },
-  output = {
-    completed = { type = "boolean" },
-    title = { type = "string" },
-    matched_title = { type = "string" },
-    evidence = { type = "string" },
-  },
-  run = complete_reminder,
-})
+    ["summarize-list"] = {
+      description = "Summarize visible reminders from a Reminders list.",
+      input = {
+        list = { type = "string", required = true, description = "Reminders list name to summarize." },
+        limit = { type = "integer", default = 50, minimum = 1, maximum = 100 },
+      },
+      output = {
+        list = { type = "string" },
+        count = { type = "integer" },
+        summary = { type = "string" },
+        reminders = reminder_array_schema(),
+      },
+      run = summarize_list,
+    },
 
-app:command("summarize-list", {
-  description = "Summarize visible reminders from a Reminders list.",
-  input = {
-    list = { type = "string", required = true, description = "Reminders list name to summarize." },
-    limit = { type = "integer", default = 50, minimum = 1, maximum = 100 },
-  },
-  output = {
-    list = { type = "string" },
-    count = { type = "integer" },
-    summary = { type = "string" },
-    reminders = reminder_array_schema(),
-  },
-  run = summarize_list,
-})
-
-return app
+  }
+}

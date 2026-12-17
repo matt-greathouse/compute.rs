@@ -1,26 +1,5 @@
-export type Profile = {
-  provider: string;
-  model: string;
-  temperature: number;
-  timeout: number;
-  parameters: Record<string, unknown>;
-};
-export type Provider = { endpoint: string; authenticated: boolean };
-export type Settings = {
-  theme: "system" | "light" | "dark";
-  start_at_login: boolean;
-  active: string;
-  profiles: Record<string, Profile>;
-  providers: Record<string, Provider>;
-  browser: string;
-  browser_profile: string;
-  proxy: string;
-  listen: string;
-  origins: string[];
-  apps: Record<string, string>;
-  recording: boolean;
-  retention_days: number;
-};
+import type { Settings } from "./settings.generated";
+export type { Settings, Profile, Provider } from "./settings.generated";
 export type Info = {
   settings: Settings;
   path: string;
@@ -51,12 +30,20 @@ export const profilesFor = (s: Settings, provider: string) =>
 export function validate(s: Settings) {
   if (!s.profiles[s.active]) return "Choose an existing active model.";
   for (const [name, p] of Object.entries(s.profiles)) {
+    if (!validName(name)) return "Choose a valid profile name.";
+    if (
+      p.temperature < 0 ||
+      p.temperature > 2 ||
+      !Number.isFinite(p.temperature)
+    )
+      return "Choose a temperature from 0 to 2.";
     if (!p.model.trim()) return "Enter a model for " + name + ".";
     if (!s.providers[p.provider]) return "Select a provider for " + name + ".";
     if (!Number.isInteger(p.timeout) || p.timeout < 1 || p.timeout > 3600)
       return "Use a timeout from 1 to 3,600 seconds.";
   }
   for (const [name, v] of Object.entries(s.providers)) {
+    if (!validName(name)) return "Choose a valid provider name.";
     try {
       const u = new URL(v.endpoint);
       if (

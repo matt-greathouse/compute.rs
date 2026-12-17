@@ -27,8 +27,8 @@ wait_for() {
 }
 window_manager_ready() { xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; }
 entry_ready() {
-  "$cli" --json desktop snapshot --max-nodes 120 > "$COMPUTE_HOME/snapshot.json" &&
-    jq -e '.data.refs | any(.source == "atspi" and .acceptsTextInput)' "$COMPUTE_HOME/snapshot.json" >/dev/null
+  "$cli" --json screen snapshot --max-nodes 120 > "$COMPUTE_HOME/snapshot.json" &&
+    jq -e '.data.refs | any(.source == "atspi" and .accepts_text_input)' "$COMPUTE_HOME/snapshot.json" >/dev/null
 }
 openbox &
 wm=$!
@@ -43,18 +43,18 @@ dialog=$!
 daemon_ready() { "$cli" --no-start daemon status >/dev/null 2>&1; }
 wait_for daemon_ready
 wait_for entry_ready
-"$cli" --json desktop screenshot --max-dimension 600 |
+"$cli" --json screen capture --max-dimension 600 |
   tee "$COMPUTE_HOME/screenshot.json"
 jq -e '.ok and .data.width == 600' "$COMPUTE_HOME/screenshot.json"
-"$cli" --json input type --focus-pid "$dialog" --text "compute"
-"$cli" --json input press --focus-pid "$dialog" --keys Enter
+"$cli" --json keyboard type --focus-pid "$dialog" --text "compute"
+"$cli" --json keyboard press --focus-pid "$dialog" --keys Enter
 wait "$dialog"
 dialog=""
 grep -qx compute "$COMPUTE_HOME/entry.txt"
 
 # Test recording in the virtual display after the editor closes.
 printf 'recording = true\n' > "$COMPUTE_HOME/config.toml"
-"$cli" --json app run tests/lua/app-basic.lua slow --delay 2 |
+"$cli" --json workflow run tests/lua/app-basic.lua slow --delay 2 |
   tee "$COMPUTE_HOME/result.json"
 recording=$(jq -er '.recording.path' "$COMPUTE_HOME/result.json")
 test -s "$recording"

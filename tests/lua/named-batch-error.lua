@@ -3,11 +3,11 @@ local ac = require("compute")
 ac.batch({
   {
     id = "needs-key",
-    method = "llm_chat",
+    method = "model.chat",
     params = {
-      baseUrl = "https://inference.example.test/v1",
+      base_url = "https://inference.example.test/v1",
       model = "qwen36-27b",
-      apiKey = "",
+      api_key = "",
       messages = {
         { role = "user", content = "ping" },
       },

@@ -4,6 +4,8 @@
 
 This is a pre-release rewrite of [computer.cpp](https://github.com/matt-greathouse/computer.cpp). See [migration](docs/migration.md), [automation](docs/automation.md) and the [platform and validation matrix](docs/validation.md) before using it with existing workflows.
 
+Version 0.2 starts with fresh settings and credentials. Review the [migration checklist](docs/migration.md) before reusing a custom data directory. See [the command reference](docs/protocol.md) and [changelog](CHANGELOG.md) for the new names.
+
 ## Try a local example
 
 On Windows, extract the entire portable archive and run `compute-desktop.exe` to open Settings. Keep `compute.exe` next to it. Run `.\compute.exe` in PowerShell or put its folder on PATH. On macOS the executables are inside the app bundle under `Contents/MacOS`.
@@ -12,9 +14,9 @@ From a checkout with the CLI on PATH, these commands use a local example that ne
 
 ```sh
 compute --help
-compute --json app schema examples/hello.lua
-compute --json app run examples/hello.lua greet --name Ada
-compute --json app schema desktop
+compute --json workflow schema examples/hello.lua
+compute --json workflow run examples/hello.lua greet --name Ada
+compute --json workflow schema desktop
 compute daemon stop
 ```
 
@@ -22,11 +24,11 @@ The bundled desktop app is enabled by default. Running it can control the comput
 
 ## Build
 
-Install stable Rust with Cargo and the native toolchain for your OS. Windows uses the MSVC target with Visual Studio C++ Build Tools and WebView2. macOS requires Xcode command line tools. Linux dependencies are listed in [CI](.github/workflows/ci.yml). The CLI embeds Lua 5.4 and the default app.
+Install rustup (the Rust version is pinned in this repository) and the native toolchain for your OS. Windows uses the MSVC target with Visual Studio C++ Build Tools and WebView2. macOS requires Xcode command line tools. Linux dependencies are listed in [CI](.github/workflows/ci.yml). The CLI embeds Lua 5.4 and the default app.
 
 ```sh
 cargo build --locked -p compute-cli
-cargo run -p compute-cli -- --json app run examples/hello.lua greet --name Ada
+cargo run -p compute-cli -- --json workflow run examples/hello.lua greet --name Ada
 ```
 
 For the desktop app install Node 24 and pnpm 11. Run these commands from the repository root.
@@ -37,7 +39,7 @@ pnpm --dir ui build
 cargo build --locked --workspace --features compute-desktop/custom-protocol
 ```
 
-Launch `target/debug/compute-desktop` (with `.exe` on Windows). For live frontend development run `pnpm --dir ui dev` and `cargo run -p compute-desktop` separately. A release package can be produced with PowerShell 7 using `./scripts/package.ps1`.
+Launch `target/debug/compute-desktop` (with `.exe` on Windows). For live frontend development use `just dev`. See [contributing](CONTRIBUTING.md) for the equivalent commands and [architecture](docs/architecture.md) for the request flow. A release package can be produced with PowerShell 7 using `./scripts/package.ps1`.
 
 ## Settings and privacy
 
@@ -49,6 +51,8 @@ The local server defaults to 127.0.0.1 on port 8787. A bearer token is required 
 
 ```sh
 cargo fmt --all --check
+cargo run --locked -p compute-core --example settings_types -- --check
+pnpm --dir ui lint
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 pnpm --dir ui test

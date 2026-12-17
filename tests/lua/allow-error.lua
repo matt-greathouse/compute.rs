@@ -1,9 +1,9 @@
 local ac = require("compute")
 
-local result = ac.request("llm_chat", {
-  baseUrl = "https://inference.example.test/v1",
+local result = ac.request("model.chat", {
+  base_url = "https://inference.example.test/v1",
   model = "qwen36-27b",
-  apiKey = "",
+  api_key = "",
   messages = {
     { role = "user", content = "ping" },
   },
@@ -11,5 +11,5 @@ local result = ac.request("llm_chat", {
 
 return {
   ok = result.ok,
-  code = result.code,
+  code = result.error.code,
 }

@@ -1,47 +1,43 @@
-# Moving from computer.cpp to Compute
+# Moving to Compute 0.2
 
-Compute starts with a new configuration and empty history. The Rust binaries run independently of the original installation. Keep the original files and any logs or recordings you need until your workflows pass on the new installation.
+## Start fresh
 
-## Move one workflow first
+1. Stop existing workflows and HTTP services. Use the old executable to run `compute daemon stop` and quit the old tray application. Keep its files if you may need to roll back.
+2. Unset any old COMPUTE_HOME override, or choose a **new empty directory**. An explicit override is used as-is. Otherwise the new directory is the previous default Compute configuration root with a v2 subdirectory. Run `compute config path` to see the exact location.
+3. Review inherited environment variables. COMPUTE_KEY_LOCAL and COMPUTE_SERVER_TOKEN still override the keyring. Clear stale COMPUTE_SESSION and COMPUTE_TOKEN values. Stored credentials now use the compute.rs.v2 service and are shared across v2 homes.
+4. Run `compute config init` once or open Settings. Recreate providers, profiles and trusted app registrations. Enter credentials again, test connections and save. The desktop app registration starts enabled. Remove it if remote clients should have no desktop tools.
+5. Run `compute doctor` and check native permissions. Set up recording, browser profiles and startup preferences again as needed. Point HTTP clients at /v2 and refresh MCP tool discovery.
 
-1. Quit the old tray app and stop its daemon and servers. Avoid having both tools control a desktop at once.
-2. Put both Compute executables in the same directory. Run `compute doctor` and `compute config path`. Set `COMPUTE_HOME` to an absolute path before starting any processes if you want an isolated trial directory. The OS credential store is shared across Compute directories.
-3. Choose General preferences in Settings. Appearance and login preferences apply immediately. Recreate model providers and profiles, then test and save. Enter keys again. For unattended use set `COMPUTE_KEY_LOCAL` for a provider named `local`, or replace LOCAL with the uppercase provider name with hyphens converted to underscores.
-4. Review each app file, update it using the table below and run `compute --json app schema ./example.lua`. Start with non-destructive commands. A dry run still evaluates Lua, including file access and external programs.
-5. Use Server & Apps to register trusted apps with absolute paths. Review the built-in desktop app and remove its registration if the server should have no desktop tools. Configure the server token, listener and allowed origins, save, then restart the server.
-6. Update clients with the new routes and names in [Automation](automation.md). Refresh the MCP tool list. Re-grant OS permissions to the executables that will run the automation. Use a fresh managed browser profile. Previous sessions, references, operations, keys, screenshots and recordings are never imported.
+There is no automatic conversion of settings, secrets, history, browser data, recordings or artifacts. To roll back, quit the new service and daemon and return to the previous executable, environment and configuration. Never run two versions against the same desktop concurrently.
 
-## Command changes
+## CLI conversion
 
-| Previous invocation | New invocation |
+| Earlier usage | 0.2 |
 | --- | --- |
-| `computer.cpp app run FILE CMD --message hi --async` | `compute app run FILE CMD --async --message hi` |
-| `computer.cpp app operation get FILE ID` | `compute operation get ID` |
-| `computer.cpp app operation approve FILE ID APPROVAL` | `compute operation approve ID --approval-id APPROVAL` |
-| `computer.cpp app serve --configured` | `compute serve` |
-| `computer.cpp app serve FILE` | `compute serve FILE` with the HTTP and MCP alias `app` |
-| `computer.cpp session run -- PROGRAM` | `compute exec -- PROGRAM` |
-| `computer.cpp state` | `compute desktop state` |
-| `computer.cpp snapshot --interactive --with-bounds` | `compute desktop snapshot --interactive-only` |
-| `computer.cpp screenshot PATH --max-dim 1200` | `compute desktop screenshot --path ABSOLUTE_PATH --max-dimension 1200` |
-| `computer.cpp click @e1` | `compute input click --target @e1` |
-| `computer.cpp press Cmd+L` | `compute input press --keys Cmd+L` |
-| `computer.cpp image info PATH` | `compute image info --path ABSOLUTE_PATH` |
+| computer.cpp state | compute desktop state |
+| computer.cpp snapshot --interactive --with-bounds | compute screen snapshot --interactive-only |
+| computer.cpp screenshot PATH --max-dim 1200 | compute screen capture --path PATH --max-dimension 1200 |
+| computer.cpp click @e1 | compute mouse click --target @e1 |
+| computer.cpp press Cmd+L | compute keyboard press --keys Cmd+L |
+| computer.cpp app run FILE CMD --message hi --async | compute workflow run FILE CMD --async --message hi |
+| computer.cpp app operation get FILE ID | compute operation get ID |
+| computer.cpp app operation approve FILE ID APPROVAL | compute operation approve ID --approval-id APPROVAL |
+| computer.cpp session run -- PROGRAM | compute exec -- PROGRAM |
+| compute app schema / run | compute workflow schema / run |
+| compute app launch NAME | compute app launch --name NAME |
+| compute app activate-pid PID | compute app activate --pid PID |
+| compute desktop screenshot / snapshot | compute screen capture / snapshot |
+| compute desktop session-state | compute desktop status |
+| compute input click / move / drag / down / up / scroll | compute mouse click / move / drag / down / up / scroll |
+| compute input press / type | compute keyboard press / type |
+| compute browser eval | compute browser inspect |
+| compute config test | compute model test |
+| compute serve [FILE] or computer.cpp app serve [FILE] | compute server start [FILE] |
 
-Place global flags before the command and app execution flags before command-specific arguments. Use `--input` with a JSON object for nested values. Use `--json` to get a result object with `ok` and either `data` or an error code and message. Recreate any client parsing legacy output.
+Place global flags before the command. Place workflow flags before app-specific fields. Use kebab-case flags such as `--focus-pid` and snake_case in JSON. Choose either `--params` or named options. Workflow commands use `--input` for nested JSON. Commands without changed names retain their groups. See [the complete method mapping](protocol.md).
 
-## Lua changes
+## Lua and network clients
 
-| Old | New |
-| --- | --- |
-| `local ac = require("computer_cpp")` | `local ac = require("compute")` |
-| `ac.app.define({...})` | `ac.app {...}` |
-| `handler = function(ctx, args)` in an app command | `run = function(ctx, args)` |
-| `{type="string", required=true}` | `ac.string()` or the explicit schema |
-| Bundled command `computer_status` | `status` on the `desktop` app |
+Use `local c = require("compute")`. Replace `computer_cpp`, `app.define` and incremental `app:command` registration with a single returned `c.app` definition. Put each command in its commands table and use a run function. See [the working example](../examples/hello.lua). Move direct input calls to `c.mouse.click {target="@e1"}`, `c.keyboard.press {keys="Ctrl+S"}` and `c.keyboard.type {text="Hello"}`. Use `c.screen.capture {path=path}` for screenshots. Explicit JSON nulls use `c.json.null`. Use `c.json.array()` for an empty array.
 
-See [the greeting example](../examples/hello.lua). Every app invocation uses its own Lua VM in a worker process. Persist any required cross-command data explicitly. Files that depend on the old Lua interpreter, global environment or native modules need individual review.
-
-## Rollback
-
-Stop the new HTTP service, quit its tray app and run `compute daemon stop`. Restore the original client commands and launch the previous installation. Keep the two data directories separate. There is no conversion step to undo.
+Replace /v1/apps/NAME/schema with /v2/apps/NAME and /v1/apps/NAME/commands/CMD with /v2/apps/NAME/CMD. Other REST paths change from /v1 to /v2. Errors now contain error.code, error.message and error.details. Use approval_id in operation payloads. MCP retains its standard JSON-RPC field names and /mcp endpoint.

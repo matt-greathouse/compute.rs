@@ -27,10 +27,10 @@ pub fn permissions(request: bool) -> Result<Value> {
     if request && !accessibility {
         open_permissions("accessibility")?;
     }
-    Ok(json!({"accessibility":accessibility,"screenCapture":capture}))
+    Ok(json!({"accessibility":accessibility,"screen_capture":capture}))
 }
 pub fn open_permissions(pane: &str) -> Result<Value> {
-    let key = if pane == "screenCapture" {
+    let key = if pane == "screen_capture" {
         "ScreenCapture"
     } else {
         "Accessibility"
@@ -66,7 +66,7 @@ pub fn session_state() -> Result<Value> {
         "ready"
     };
     Ok(
-        json!({"detectionSupported":true,"status":status,"screenLocked":locked,"screenSaverActive":saver,"displayAsleep":asleep,"ready":status=="ready"}),
+        json!({"detection_supported":true,"status":status,"screen_locked":locked,"screen_saver_active":saver,"display_asleep":asleep,"ready":status=="ready"}),
     )
 }
 pub fn wake() -> Result<Value> {
@@ -113,9 +113,9 @@ pub fn window(op: &str, id: &str, p: &Value) -> Result<Value> {
  tell application "System Events"
   tell first application process whose unix id is processId
    set foundWindow to first window whose name is caption
-   if actionName is "window_close" then
+   if actionName is "window.close" then
     perform action "AXPress" of (value of attribute "AXCloseButton" of foundWindow)
-   else if actionName is "window_bounds" then
+   else if actionName is "window.bounds" then
     set position of foundWindow to {item 4 of argv as integer, item 5 of argv as integer}
     set size of foundWindow to {item 6 of argv as integer, item 7 of argv as integer}
    else
@@ -135,11 +135,11 @@ pub fn focused() -> Result<Value> {
         &[],
     )?;
     Ok(
-        json!({"available":true,"role":r,"acceptsTextInput":matches!(r.as_str(),"AXTextField"|"AXTextArea")}),
+        json!({"available":true,"role":r,"accepts_text_input":matches!(r.as_str(),"AXTextField"|"AXTextArea")}),
     )
 }
 pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
-    let limit = p["maxNodes"].as_u64().unwrap_or(700).min(5000);
+    let limit = p["max_nodes"].as_u64().unwrap_or(700).min(5000);
     let text = script(
         r#"on run argv
  set output to ""

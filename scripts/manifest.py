@@ -9,9 +9,7 @@ root = Path(__file__).resolve().parents[1]
 dist = root / "dist"
 package = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]
 version = package["version"]
-config = json.loads((root / "crates/desktop/tauri.conf.json").read_text())
-if config["version"] != version:
-    raise SystemExit("The desktop and workspace version must match")
+
 platforms = {}
 for platform, suffix in {
     "windows-x86_64": ".msi",

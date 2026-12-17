@@ -44,7 +44,7 @@ pub fn state() -> Result<Value> {
     let w = active().unwrap_or_default();
     let m = primary()?;
     Ok(
-        json!({"frontmostApp":w,"frontmostWindowBounds":w["bounds"],"activeWindow":w,"screen":{"width":m.width()?,"height":m.height()?},"desktop":session_state()?,"focusedElement":os::focused().unwrap_or_default()}),
+        json!({"frontmost_app":w,"frontmost_window_bounds":w["bounds"],"active_window":w,"screen":{"width":m.width()?,"height":m.height()?},"desktop":session_state()?,"focused_element":os::focused().unwrap_or_default()}),
     )
 }
 fn primary() -> Result<Monitor> {
@@ -63,7 +63,7 @@ fn screenshot(p: &Value) -> Result<Value> {
     let sy = monitor.height()? as f64 / img.height() as f64;
     let mut x = monitor.x()?;
     let mut y = monitor.y()?;
-    let region = if p["frontmostWindow"] == true || p["frontmostWindowOnly"] == true {
+    let region = if p["frontmost_window"] == true || p["frontmost_window_only"] == true {
         active()?["bounds"].clone()
     } else {
         p["region"].clone()
@@ -94,7 +94,7 @@ fn screenshot(p: &Value) -> Result<Value> {
         (img.width() as f64 * sx).round(),
         (img.height() as f64 * sy).round(),
     );
-    let max = p["maxDimension"].as_u64().unwrap_or(0).min(16384) as u32;
+    let max = p["max_dimension"].as_u64().unwrap_or(0).min(16384) as u32;
     if max > 0 && img.width().max(img.height()) > max {
         img = img.resize(max, max, FilterType::Triangle);
     }
@@ -107,7 +107,7 @@ fn screenshot(p: &Value) -> Result<Value> {
     };
     img.save(&path)?;
     Ok(
-        json!({"path":path,"width":img.width(),"height":img.height(),"bounds":{"x":x,"y":y,"width":w,"height":h},"screenBounds":{"x":x,"y":y,"width":w,"height":h}}),
+        json!({"path":path,"width":img.width(),"height":img.height(),"bounds":{"x":x,"y":y,"width":w,"height":h},"screen_bounds":{"x":x,"y":y,"width":w,"height":h}}),
     )
 }
 pub fn integer(p: &Value, key: &str) -> Result<i32> {
@@ -174,7 +174,7 @@ fn motion(e: &mut impl Mouse, (x, y): (i32, i32), p: &Value) -> Result<()> {
     let duration = if p["instant"] == true || p["motion"] == "instant" {
         0
     } else {
-        p["durationMs"].as_u64().unwrap_or(140).min(10000)
+        p["duration_ms"].as_u64().unwrap_or(140).min(10000)
     };
     if duration > 0
         && let Ok((a, b)) = e.location()
@@ -250,56 +250,62 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
         "right" => Button::Right,
         _ => bail!("invalid button"),
     };
-    let hold = p["holdMs"].as_u64().unwrap_or(0).min(10000);
+    let hold = p["hold_ms"].as_u64().unwrap_or(0).min(10000);
     match method {
-        "click" | "mouse_move" => {
+        "mouse.click" | "mouse.move" => {
             let pos = point(p, "x", "y")?;
-            if method == "click" && p["parkBeforeClick"] == true {
+            if method == "mouse.click" && p["park_before_click"] == true {
                 let (w, h) = if let Ok(dim) = e.main_display() {
                     dim
                 } else {
                     let monitor = primary()?;
                     (monitor.width()? as i32, monitor.height()? as i32)
                 };
-                let x = p["parkXFraction"].as_f64().unwrap_or(0.86).clamp(0., 0.99);
-                let y = p["parkYFraction"].as_f64().unwrap_or(0.48).clamp(0., 0.99);
+                let x = p["park_x_fraction"]
+                    .as_f64()
+                    .unwrap_or(0.86)
+                    .clamp(0., 0.99);
+                let y = p["park_y_fraction"]
+                    .as_f64()
+                    .unwrap_or(0.48)
+                    .clamp(0., 0.99);
                 motion(
                     e,
                     ((w as f64 * x) as i32, (h as f64 * y) as i32),
-                    &json!({"durationMs":p["parkDurationMs"]}),
+                    &json!({"duration_ms":p["park_duration_ms"]}),
                 )?;
             }
             motion(e, pos, p)?;
-            if method == "click" {
+            if method == "mouse.click" {
                 let n = p["count"]
                     .as_u64()
-                    .or(p["clickCount"].as_u64())
+                    .or(p["click_count"].as_u64())
                     .unwrap_or(1);
                 ensure!((1..=10).contains(&n), "invalid click count");
                 sleep(Duration::from_millis(
-                    p["preClickSettleMs"].as_u64().unwrap_or(0).min(2000),
+                    p["pre_click_settle_ms"].as_u64().unwrap_or(0).min(2000),
                 ));
                 for _ in 0..n {
                     e.button(b, Press)?;
                     sleep(Duration::from_millis(
-                        p["clickHoldMs"].as_u64().unwrap_or(30).min(5000),
+                        p["click_hold_ms"].as_u64().unwrap_or(30).min(5000),
                     ));
                     e.button(b, Release)?;
                 }
             }
         }
-        "mouse_down" => e.button(b, Press)?,
-        "mouse_up" => e.button(b, Release)?,
-        "mouse_drag" => {
-            let from = point(p, "fromX", "fromY")?;
-            let to = point(p, "toX", "toY")?;
+        "mouse.down" => e.button(b, Press)?,
+        "mouse.up" => e.button(b, Release)?,
+        "mouse.drag" => {
+            let from = point(p, "from_x", "from_y")?;
+            let to = point(p, "to_x", "to_y")?;
             motion(e, from, p)?;
             e.button(b, Press)?;
             let r = motion(e, to, p);
             e.button(b, Release)?;
             r?;
         }
-        "press" => {
+        "keyboard.press" => {
             let keys = if let Some(a) = p["keys"].as_array() {
                 a.iter()
                     .map(|k| k.as_str().unwrap_or(""))
@@ -310,7 +316,7 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
             };
             press(e, &keys, hold)?;
         }
-        "type" if p["paste"] != true => {
+        "keyboard.type" if p["paste"] != true => {
             let text = p["text"].as_str().context("missing text")?;
             if hold == 0 {
                 e.text(text)?
@@ -321,8 +327,8 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
                 }
             }
         }
-        "type" | "clipboard_paste" => {
-            if method == "type" || p.get("text").is_some() {
+        "keyboard.type" | "clipboard.paste" => {
+            if method == "keyboard.type" || p.get("text").is_some() {
                 clipboard(|clip| Ok(clip.set_text(p["text"].as_str().context("missing text")?)?))?;
             }
             press(
@@ -336,13 +342,13 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
             )?;
             sleep(Duration::from_millis(50));
         }
-        "scroll" => {
+        "mouse.scroll" => {
             if p.get("x").is_some() {
                 motion(e, point(p, "x", "y")?, p)?;
             }
             for (key, alias, axis) in [
-                ("dy", "deltaY", Axis::Vertical),
-                ("dx", "deltaX", Axis::Horizontal),
+                ("dy", "delta_y", Axis::Vertical),
+                ("dx", "delta_x", Axis::Horizontal),
             ] {
                 let v = p[key].as_i64().or(p[alias].as_i64()).unwrap_or(0);
                 ensure!((-10000..=10000).contains(&v), "scroll out of range");
@@ -351,16 +357,16 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
                 let step = if p["humanize"] == false {
                     10000
                 } else {
-                    let units = p["maxGestureDelta"]
+                    let units = p["max_gesture_delta"]
                         .as_i64()
-                        .or(p["maxScrollGestureDelta"].as_i64())
+                        .or(p["max_scroll_gesture_delta"].as_i64())
                         .unwrap_or(120)
                         .clamp(1, 10000);
                     ((units + 119) / 120) as i32
                 };
                 let pauses = left.abs().saturating_sub(1) / step;
                 let pause =
-                    p["durationMs"].as_u64().unwrap_or(80).min(10000) / (pauses.max(1) as u64);
+                    p["duration_ms"].as_u64().unwrap_or(80).min(10000) / (pauses.max(1) as u64);
                 while left != 0 {
                     let delta = left.clamp(-step, step);
                     e.scroll(delta, axis)?;
@@ -377,13 +383,13 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
 }
 pub fn execute(method: &str, p: &Value) -> Result<Value> {
     match method {
-        "state" => state(),
-        "permissions" => permissions(p["request"] == true),
-        "desktop_session_state" => session_state(),
-        "open_permissions" => os::open_permissions(p["pane"].as_str().unwrap_or_default()),
-        "desktop_wake" => os::wake(),
-        "screenshot" => screenshot(p),
-        "snapshot" => {
+        "desktop.state" => state(),
+        "desktop.permissions" => permissions(p["request"] == true),
+        "desktop.status" => session_state(),
+        "desktop.open_permissions" => os::open_permissions(p["pane"].as_str().unwrap_or_default()),
+        "desktop.wake" => os::wake(),
+        "screen.capture" => screenshot(p),
+        "screen.snapshot" => {
             let mut refs = os::snapshot(p)?;
             let mut text = String::new();
             for (i, r) in refs.iter_mut().enumerate() {
@@ -391,10 +397,10 @@ pub fn execute(method: &str, p: &Value) -> Result<Value> {
                 r["ref"] = json!(id);
                 text.push_str(&format!("@{} {} {}\n", id, r["role"], r["name"]));
             }
-            Ok(json!({"refs":refs,"text":text,"frontmostApp":active().unwrap_or_default()}))
+            Ok(json!({"refs":refs,"text":text,"frontmost_app":active().unwrap_or_default()}))
         }
-        "app_active" | "window_active" => active(),
-        "window_list" => {
+        "app.active" | "window.active" => active(),
+        "window.list" => {
             let query = p["app"].as_str().unwrap_or("").to_lowercase();
             let list = windows()?
                 .into_iter()
@@ -408,7 +414,7 @@ pub fn execute(method: &str, p: &Value) -> Result<Value> {
                 .collect::<Vec<_>>();
             Ok(json!({"windows":list}))
         }
-        "app_activate_pid" | "window_activate" | "window_close" | "window_bounds" => {
+        "app.activate" | "window.activate" | "window.close" | "window.bounds" => {
             let id = if let Some(pid) = p["pid"].as_u64() {
                 windows()?
                     .into_iter()
@@ -422,20 +428,20 @@ pub fn execute(method: &str, p: &Value) -> Result<Value> {
             };
             os::window(method, id.as_str().context("invalid window id")?, p)
         }
-        "app_launch" => {
-            let q = field(p, "query")?;
+        "app.launch" => {
+            let q = field(p, "name")?;
             if let Some(w) = windows()?.iter().find(|w| {
                 w["name"]
                     .as_str()
                     .is_some_and(|n| n.eq_ignore_ascii_case(q))
             }) {
-                os::window("window_activate", field(w, "id")?, p)?;
+                os::window("window.activate", field(w, "id")?, p)?;
                 return Ok(w.clone());
             }
             os::launch(q)
         }
-        "clipboard_read" => Ok(json!({"text":clipboard(|clip| Ok(clip.get_text()?))?})),
-        "clipboard_write" => {
+        "clipboard.read" => Ok(json!({"text":clipboard(|clip| Ok(clip.get_text()?))?})),
+        "clipboard.write" => {
             clipboard(|clip| Ok(clip.set_text(p["text"].as_str().context("missing text")?)?))?;
             Ok(json!({"written":true}))
         }

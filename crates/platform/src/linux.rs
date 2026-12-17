@@ -34,7 +34,7 @@ pub fn permissions(_: bool) -> Result<Value> {
         .unwrap_or_default()
         .contains("KDE");
     Ok(
-        json!({"accessibility":accessibility().is_ok(),"display":display,"screenCapture":if wayland(){None}else{Some(primary().is_ok())},"portalRequired":wayland(),"targetDesktop":display&&(!wayland()||kde),"recording":run("gst-inspect-1.0",&["x264enc"]).is_ok(),"inputBackend":if wayland(){"libei"}else{"x11"},"windowTool":tool(),"windowManagement":run(tool(),&["getactivewindow"]).is_ok()}),
+        json!({"accessibility":accessibility().is_ok(),"display":display,"screen_capture":if wayland(){None}else{Some(primary().is_ok())},"portal_required":wayland(),"target_desktop":display&&(!wayland()||kde),"recording":run("gst-inspect-1.0",&["x264enc"]).is_ok(),"input_backend":if wayland(){"libei"}else{"x11"},"window_tool":tool(),"window_management":run(tool(),&["getactivewindow"]).is_ok()}),
     )
 }
 pub fn open_permissions(_: &str) -> Result<Value> {
@@ -52,7 +52,7 @@ pub fn session_state() -> Result<Value> {
     )?;
     ensure!(state == "yes" || state == "no", "lock state unknown");
     Ok(
-        json!({"detectionSupported":true,"status":if state=="yes"{"locked"}else{"ready"},"ready":state=="no","screenLocked":state=="yes"}),
+        json!({"detection_supported":true,"status":if state=="yes"{"locked"}else{"ready"},"ready":state=="no","screen_locked":state=="yes"}),
     )
 }
 pub fn wake() -> Result<Value> {
@@ -97,8 +97,8 @@ pub fn window(op: &str, id: &str, p: &Value) -> Result<Value> {
         "unknown window"
     );
     match op {
-        "window_close" => run(tool(), &["windowclose", id])?,
-        "window_bounds" => {
+        "window.close" => run(tool(), &["windowclose", id])?,
+        "window.bounds" => {
             let (x, y) = point(p, "x", "y")?;
             let (w, h) = point(p, "width", "height")?;
             ensure!(w > 0 && h > 0, "invalid bounds");
@@ -146,7 +146,7 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
         "no AT-SPI tree for foreground application"
     );
     let mut out = vec![];
-    let limit = p["maxNodes"].as_u64().unwrap_or(700).min(5000);
+    let limit = p["max_nodes"].as_u64().unwrap_or(700).min(5000);
     for _ in 0..limit {
         let Some((node, depth)) = queue.pop_front() else {
             break;
@@ -171,10 +171,10 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
         let bounds = rect
             .filter(|(x, y, w, h)| *w > 0 && *h > 0 && *x > i32::MIN && *y > i32::MIN)
             .map(|(x, y, w, h)| json!({"x":x,"y":y,"width":w,"height":h}));
-        if p["interactiveOnly"] != true || bits & (1 << 11) != 0 {
-            out.push(json!({"name":name,"role":role,"bounds":bounds,"source":"atspi","pid":pid,"focused":bits&(1<<12)!=0,"acceptsTextInput":bits&(1<<7)!=0}));
+        if p["interactive_only"] != true || bits & (1 << 11) != 0 {
+            out.push(json!({"name":name,"role":role,"bounds":bounds,"source":"atspi","pid":pid,"focused":bits&(1<<12)!=0,"accepts_text_input":bits&(1<<7)!=0}));
         }
-        if depth < p["maxDepth"].as_u64().unwrap_or(8).min(32) {
+        if depth < p["max_depth"].as_u64().unwrap_or(8).min(32) {
             queue.extend(
                 children(&bus, &node)
                     .unwrap_or_default()
@@ -187,7 +187,7 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
     Ok(out)
 }
 pub fn focused() -> Result<Value> {
-    snapshot(&json!({"interactiveOnly":true}))?
+    snapshot(&json!({"interactive_only":true}))?
         .into_iter()
         .find(|v| v["focused"] == true)
         .context("no focused element")

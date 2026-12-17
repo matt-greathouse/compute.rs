@@ -1,0 +1,31 @@
+# Architecture
+
+Compute ships two executables. The settings and tray application starts a sibling CLI process to serve registered apps. The CLI also runs as a daemon, supervisor or Lua worker. These roles keep native input serialized and give each script a fresh Lua VM.
+
+| Rust crate | Responsibility |
+| --- | --- |
+| compute-core | Protocol types and schemas, settings, keyring, private paths, SQLite lease and event store |
+| compute-platform | Native desktop adapters, capture, recording, keyboard, pointer and clipboard |
+| compute-inference | Provider requests and image conversion |
+| compute-runtime | IPC, queues, dispatch, targets, browser inspection and image processing |
+| compute-scripting | Embedded Lua modules, Rust bindings, validation, operations and process supervision |
+| compute-cli | Terminal entry point, HTTP routes, MCP catalog and worker entry points |
+| compute-desktop | Settings commands, service monitoring, tray, autostart and updater |
+
+## Request flow
+
+CLI flags and Lua tables are converted into v2 requests. A request carries version, session, method, params and optional lease token, operation ID and deadline. IPC uses newline-delimited JSON with a 32 MiB read limit over a per-user Unix socket or Windows named pipe. A lock protects daemon startup.
+
+The listener admits up to 64 clients. Each batch waits for its steps in order. Health and lease calls use a control queue. Model requests have their own executor. Other work runs on one native thread that retains the clipboard owner and input connection. Queues are bounded. A queued request older than 60 seconds expires. Dispatch checks operation cancellation, deadlines and desktop ownership before doing work. The engine resolves references from the session's most recent snapshot. It checks requested focus and records successful desktop events.
+
+## Workflows
+
+A foreground command owns its supervisor. Background commands run a separate supervisor and acknowledge startup after taking the operation lock. Workers receive a private temporary job file. A managed lease is renewed while the job runs, except during explicit releases such as approval waits. Completion writes the result before marking the operation terminal. An operation lookup reconciles an abandoned supervisor lock with any saved result.
+
+The Lua runtime is embedded as separate modules loaded with a shared per-worker context. Rust handles JSON, schema validation and native requests. Lua orchestrates higher-level tools and agents. Scripts run with the user's privileges. Process isolation supports cancellation and cleanup but does not sandbox untrusted code.
+
+## Settings
+
+The settings reducer tracks the saved snapshot, draft, pending keys and undo patch. An immediate preference writes only its patch over the saved snapshot. A full save checks for external changes and commits credentials and autostart changes with rollback on failure. The UI listens for server state events after subscribing and obtains an initial status. Readiness is signaled after app discovery and socket binding. The server builds its MCP catalog once per launch.
+
+Configuration, database, session references, recordings, managed browser data and operation files live under the v2 home. Stored keys use the OS keyring. For storage and migration details see [migration](migration.md).

@@ -5,7 +5,7 @@ use windows_sys::Win32::{
 };
 
 pub fn permissions(_: bool) -> Result<Value> {
-    Ok(json!({"accessibility":UIAutomation::new().is_ok(),"screenCapture":primary().is_ok()}))
+    Ok(json!({"accessibility":UIAutomation::new().is_ok(),"screen_capture":primary().is_ok()}))
 }
 pub fn open_permissions(_: &str) -> Result<Value> {
     Command::new("explorer.exe")
@@ -33,7 +33,7 @@ pub fn session_state() -> Result<Value> {
         }
     };
     Ok(
-        json!({"detectionSupported":true,"ready":ready,"screenLocked":!ready,"status":if ready{"ready"}else{"locked"}}),
+        json!({"detection_supported":true,"ready":ready,"screen_locked":!ready,"status":if ready{"ready"}else{"locked"}}),
     )
 }
 pub fn wake() -> Result<Value> {
@@ -53,8 +53,8 @@ pub fn window(op: &str, id: &str, p: &Value) -> Result<Value> {
             "invalid window"
         );
         match op {
-            "window_close" => PostMessageW(h, WM_CLOSE, 0, 0),
-            "window_bounds" => {
+            "window.close" => PostMessageW(h, WM_CLOSE, 0, 0),
+            "window.bounds" => {
                 let (w, hgt) = point(p, "width", "height")?;
                 ensure!(w > 0 && hgt > 0, "invalid dimensions");
                 SetWindowPos(
@@ -139,7 +139,7 @@ pub fn launch(query: &str) -> Result<Value> {
     Command::new(system.join("explorer.exe"))
         .arg(format!(r"shell:AppsFolder\{id}"))
         .spawn()?;
-    Ok(json!({"name":app["Name"],"appId":id}))
+    Ok(json!({"name":app["Name"],"app_id":id}))
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn describe(e: &UIElement) -> Value {
         .get_control_type()
         .map(|c| format!("{c:?}"))
         .unwrap_or_default();
-    json!({"role":role,"name":e.get_name().unwrap_or_default(),"pid":e.get_process_id().ok(),"bounds":bounds,"enabled":e.is_enabled().unwrap_or(false),"acceptsTextInput":role=="Edit","available":true,"source":"uia"})
+    json!({"role":role,"name":e.get_name().unwrap_or_default(),"pid":e.get_process_id().ok(),"bounds":bounds,"enabled":e.is_enabled().unwrap_or(false),"accepts_text_input":role=="Edit","available":true,"source":"uia"})
 }
 pub fn focused() -> Result<Value> {
     Ok(describe(&UIAutomation::new()?.get_focused_element()?))
@@ -204,13 +204,13 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
     ensure!(!hwnd.is_null(), "no foreground window");
     let root = api.element_from_handle((hwnd as isize).into())?;
     let mut out = vec![];
-    let mut budget = p["maxNodes"].as_u64().unwrap_or(700).min(5000);
+    let mut budget = p["max_nodes"].as_u64().unwrap_or(700).min(5000);
     walk(
         &api.get_control_view_walker()?,
         &root,
-        p["maxDepth"].as_u64().unwrap_or(8).min(32),
+        p["max_depth"].as_u64().unwrap_or(8).min(32),
         &mut budget,
-        p["interactiveOnly"] == true,
+        p["interactive_only"] == true,
         &mut out,
     );
     Ok(out)

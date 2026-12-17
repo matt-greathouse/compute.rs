@@ -21,10 +21,18 @@ pub fn image_url(path: &Path) -> Result<Value> {
         json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{}",STANDARD.encode(bytes))}}),
     )
 }
+pub fn test(cfg: &Settings, profile: Option<&str>, key: Option<&str>) -> Result<Value> {
+    chat(
+        cfg,
+        &json!({"profile":profile,"messages":[{"role":"user","content":"Reply with OK"}],"max_tokens":10}),
+        key,
+    )
+}
+
 pub fn chat(cfg: &Settings, spec: &Value, draft_key: Option<&str>) -> Result<Value> {
     cfg.validate()?;
     ensure!(
-        spec.get("baseUrl").is_none() && spec.get("apiKey").is_none(),
+        spec.get("base_url").is_none() && spec.get("api_key").is_none(),
         "configure endpoints and credentials using provider settings"
     );
     let name = spec["profile"].as_str().unwrap_or(&cfg.active);
@@ -36,14 +44,7 @@ pub fn chat(cfg: &Settings, spec: &Value, draft_key: Option<&str>) -> Result<Val
     body["model"] = json!(model);
     body["temperature"] = json!(profile.temperature);
     for (k, v) in spec.as_object().context("invalid chat parameters")? {
-        let k = match k.as_str() {
-            "maxOutputTokens" | "maxTokens" => "max_tokens",
-            "topP" => "top_p",
-            "toolChoice" => "tool_choice",
-            "responseFormat" => "response_format",
-            "parallelToolCalls" => "parallel_tool_calls",
-            v => v,
-        };
+        let k = k.as_str();
         if matches!(
             k,
             "temperature"
@@ -75,7 +76,9 @@ pub fn chat(cfg: &Settings, spec: &Value, draft_key: Option<&str>) -> Result<Val
             }
         }
     }
-    let ms = spec["timeoutMs"].as_u64().unwrap_or(profile.timeout * 1000);
+    let ms = spec["timeout_ms"]
+        .as_u64()
+        .unwrap_or(profile.timeout * 1000);
     ensure!((1..=3600000).contains(&ms), "invalid timeout");
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_millis(ms))
@@ -99,7 +102,7 @@ pub fn chat(cfg: &Settings, spec: &Value, draft_key: Option<&str>) -> Result<Val
     let choice = &r["choices"][0];
     ensure!(choice["message"].is_object(), "missing assistant message");
     Ok(
-        json!({"provider":id,"model":model,"message":choice["message"],"finishReason":choice["finish_reason"],"usage":r["usage"]}),
+        json!({"provider":id,"model":model,"message":choice["message"],"finish_reason":choice["finish_reason"],"usage":r["usage"]}),
     )
 }
 #[cfg(test)]
