@@ -1,8 +1,15 @@
 import { createServer } from "vite";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { homedir } from "node:os";
 import { once } from "node:events";
+
+// IDEs can find Rust through their toolchain settings without passing it on PATH.
+const cargoHome = process.env.CARGO_HOME || join(homedir(), ".cargo");
+process.env.PATH = [process.env.PATH, join(cargoHome, "bin")]
+  .filter(Boolean)
+  .join(delimiter);
 
 const { target_directory } = JSON.parse(
   execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
