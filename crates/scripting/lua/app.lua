@@ -391,20 +391,14 @@ local function make_app_context(command_name, input)
       expires_at = requested_at + math.ceil(timeout_ms / 1000),
     }
     if type(spec.details) == "table" then request.details = spec.details end
-    local wrote, write_error = pcall(write_json_file, approval_path, request)
-    if not wrote then
-      return fail("approval_write_failed", tostring(write_error or "could not persist approval request"))
-    end
-    self:progress({
-      step = "waiting-for-approval",
-      approval = request,
-    })
-
     local control_opts = context.active_control_opts
     local had_control = context.managed_lease and type(context.control_session) == "string" and context.control_session ~= ""
     if had_control then
       local released = ac.session.release()
       if not released or not released.ok then
+        if released and released.error and released.error.code == "operation_cancelled" then
+          return fail("operation_cancelled", "operation cancelled before awaiting approval")
+        end
         return fail("approval_release_failed", tostring(released and (released.error and released.error.message) or "could not release desktop control"))
       end
     end
@@ -416,6 +410,18 @@ local function make_app_context(command_name, input)
       end
       return true
     end
+
+    -- A visible pending approval means the workflow has already let go of desktop control.
+    local wrote, write_error = pcall(write_json_file, approval_path, request)
+    if not wrote then
+      local restored, restore_error = restore_control()
+      if not restored then return nil, restore_error end
+      return fail("approval_write_failed", tostring(write_error or "could not persist approval request"))
+    end
+    self:progress({
+      step = "waiting-for-approval",
+      approval = request,
+    })
 
     local wait_started = ac.monotonic_ms(true)
     local deadline = wait_started + timeout_ms

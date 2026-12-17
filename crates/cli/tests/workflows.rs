@@ -440,13 +440,16 @@ fn cancellation_during_approval() {
     let id = r["id"].as_str().unwrap();
     let state = e.wait(id, |s| s["approval"]["status"] == "pending");
     let a = state["approval"]["id"].as_str().unwrap();
+    assert_eq!(e.run(&["session", "status"])["active"], false, "{state}");
     e.run(&["operation", "cancel", id]);
     assert_eq!(
         e.request(&["operation", "approve", id, "--approval-id", a])["ok"],
         false
     );
     let cancelled = e.run(&["operation", "get", id, "--wait", "10"]);
-    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["status"], "cancelled", "{cancelled}");
+    let result = e.request(&["operation", "result", id]);
+    assert_eq!(result["error"]["code"], "operation_cancelled", "{result}");
     assert_eq!(cancelled["cancel_requested"], true);
     assert_eq!(e.run(&["session", "status"])["active"], false);
 }
