@@ -1,5 +1,7 @@
 # compute.rs
 
+<img src="ui/mark.svg" alt="compute.rs Cutline logo" width="88">
+
 **Compute** lets you publish desktop workflows as typed Lua commands, run them from a terminal and expose them over HTTP and MCP. Its Rust daemon serializes native desktop actions. A Tauri tray application manages apps, permissions and assistant connections.
 
 This is a pre-release rewrite of [computer.cpp](https://github.com/matt-greathouse/computer.cpp). See [migration](docs/migration.md), [automation](docs/automation.md) and the [platform and validation matrix](docs/validation.md) before using it with existing workflows.
