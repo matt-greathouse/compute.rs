@@ -1,4 +1,6 @@
 /target/
+/$PROJECT_DIR$/target/
+/.idea/
 node_modules/
 dist/
 crates/desktop/gen/schemas/
