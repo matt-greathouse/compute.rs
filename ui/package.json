@@ -13,7 +13,7 @@
     "@tauri-apps/api": "^2",
     "@radix-ui/react-switch": "^1.2",
     "@radix-ui/react-dialog": "^1.1",
-    "lucide-react": "^0.545",
+    "lucide-react": "^1.91",
     "react": "^19",
     "react-dom": "^19"
   },
