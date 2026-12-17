@@ -1,15 +1,29 @@
 import { Access } from "../components/Access";
 import type { View } from "../hooks/useSettingsView";
 import { ArrowUpRight } from "lucide-react";
-import { Panel, Row } from "../components/Controls";
+import { Row } from "../components/Controls";
 import css from "../settings.module.css";
 
 export function Permissions({ view }: { view: View }) {
   const { info, access, run } = view;
+  const needs =
+    access?.accessibility === false || access?.screen_capture === false;
   return (
     <>
       <Access view={view} />
-      <Panel label="Operating system permissions">
+      <details className={css.disclosure} key={String(needs)} open={needs}>
+        <summary>
+          Operating system permissions{" "}
+          <small>
+            {!access
+              ? "Checking…"
+              : needs
+                ? "Needs attention"
+                : access.screen_capture === null
+                  ? "Ask on use"
+                  : "Available"}
+          </small>
+        </summary>
         {(["accessibility", "screen_capture"] as const).map((k) => (
           <Row
             key={k}
@@ -34,19 +48,20 @@ export function Permissions({ view }: { view: View }) {
             </button>
           </Row>
         ))}
-      </Panel>
-      <div className={css.actions}>
-        <button onClick={() => run("permissions")}>Refresh</button>
-        <button
-          disabled={view.saved.access !== "full" || view.s.access !== "full"}
-          onClick={() => run("test-capture")}
-        >
-          Test capture
-        </button>
-        {info.platform === "macos" && (
-          <button onClick={() => run("request")}>Request access</button>
-        )}
-      </div>
+
+        <div className={css.actions}>
+          <button onClick={() => run("permissions")}>Refresh</button>
+          <button
+            disabled={view.saved.access !== "full" || view.s.access !== "full"}
+            onClick={() => run("test-capture")}
+          >
+            Test capture
+          </button>
+          {info.platform === "macos" && (
+            <button onClick={() => run("request")}>Request access</button>
+          )}
+        </div>
+      </details>
     </>
   );
 }

@@ -14,12 +14,20 @@ fn status() -> Result<&'static str> {
 impl Service {
     pub(super) fn monitor(app: AppHandle) {
         std::thread::spawn(move || {
-            let mut last = "checking";
+            let Ok(root) = home() else { return };
+            let config = root.join("config.toml");
+            let mut modified = None;
+            let mut last = Value::Null;
             loop {
-                let now = status().unwrap_or("failed");
+                let now = shared::status(&root).unwrap_or_else(|_| json!({"status":"failed"}));
                 if now != last {
-                    let _ = app.emit("server-status", now);
+                    let _ = app.emit("server-status", &now["status"]);
                     last = now;
+                }
+                let stamp = config.metadata().and_then(|m| m.modified()).ok();
+                if stamp != modified {
+                    modified = stamp;
+                    let _ = app.emit("settings-changed", ());
                 }
                 std::thread::sleep(Duration::from_millis(650));
             }

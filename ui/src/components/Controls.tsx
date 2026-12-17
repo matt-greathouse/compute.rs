@@ -54,26 +54,3 @@ export function Toggle({
     </Switch.Root>
   );
 }
-export function Select({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <select
-      aria-label={label}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {options.map((k) => (
-        <option key={k}>{k}</option>
-      ))}
-    </select>
-  );
-}

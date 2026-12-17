@@ -21,6 +21,9 @@ fn cli() -> Command {
 }
 impl Live {
     fn start(multi: bool) -> Self {
+        Self::start_with_token(multi, "test-secret")
+    }
+    fn start_with_token(multi: bool, token: &str) -> Self {
         let port = TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -38,7 +41,7 @@ impl Live {
         )
         .unwrap();
         cmd.env("COMPUTE_HOME", home.path())
-            .env("COMPUTE_SERVER_TOKEN", "test-secret")
+            .env("COMPUTE_SERVER_TOKEN", token)
             .env("COMPUTE_LOG", "off")
             .args(["server", "start", "--listen", &port.to_string()]);
         let mut server = Self {
@@ -56,14 +59,22 @@ impl Live {
             if let Ok(r) = server
                 .client
                 .get(format!("{}/v2/health", server.addr))
-                .bearer_auth("test-secret")
+                .bearer_auth(token)
                 .send()
             {
                 assert_eq!(r.status(), 200);
+                let status = compute_core::service::status(server.home.path()).unwrap();
+                assert_eq!(status["status"], "running");
+                assert_eq!(status["listen"], port.to_string());
                 assert_eq!(
-                    compute_core::service::status(server.home.path()).unwrap()["status"],
-                    "running"
+                    status["auth"],
+                    if token.is_empty() {
+                        "none"
+                    } else {
+                        "environment"
+                    }
                 );
+                assert!(!status.to_string().contains("test-secret"));
                 break;
             }
             assert!(
@@ -317,4 +328,15 @@ fn installed_tools_follow_independent_site_and_browser_grants() {
         compute_core::service::status(root).unwrap()["pid"],
         s.process.id()
     );
+}
+
+#[test]
+fn optional_loopback_authentication() {
+    let server = Live::start_with_token(false, "");
+    let response = server
+        .client
+        .get(format!("{}/v2/health", server.addr))
+        .send()
+        .unwrap();
+    assert_eq!(response.status(), 200);
 }

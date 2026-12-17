@@ -3,7 +3,6 @@ use anyhow::{Context, Result, ensure};
 use compute_core::*;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
     path::PathBuf,
     process::{Command, Stdio},
     sync::Mutex,
@@ -14,6 +13,8 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 
+mod connection;
+mod icons;
 mod service;
 use service::Service;
 fn cli() -> Result<PathBuf> {
@@ -41,9 +42,12 @@ fn report(e: impl std::fmt::Display) -> String {
 #[tauri::command]
 fn settings() -> Result<Value, String> {
     let cfg = Settings::load().map_err(report)?;
-    Ok(
-        json!({"settings":cfg,"version":env!("CARGO_PKG_VERSION"),"path":home().map_err(report)?.join("config.toml"),"platform":std::env::consts::OS}),
-    )
+    Ok(json!({
+        "settings":cfg,
+        "version":env!("CARGO_PKG_VERSION"),
+        "platform":std::env::consts::OS,
+        "updates":option_env!("COMPUTE_UPDATE_PUBLIC_KEY").is_some_and(|s| !s.trim().is_empty())
+    }))
 }
 #[tauri::command]
 async fn inventory() -> Result<Vec<PathBuf>, String> {
@@ -70,7 +74,7 @@ fn save(
     app: AppHandle,
     draft: Settings,
     previous: Settings,
-    keys: BTreeMap<String, String>,
+    token_action: String,
 ) -> Result<(), String> {
     let inner = || -> Result<()> {
         draft.validate()?;
@@ -79,55 +83,15 @@ fn save(
             current == previous,
             "Settings changed elsewhere. Reload to review them."
         );
-        for (name, p) in &draft.providers {
-            if p.authenticated
-                && current
-                    .providers
-                    .get(name)
-                    .is_none_or(|old| old.endpoint != p.endpoint)
-            {
-                ensure!(
-                    keys.get(&format!("key-{name}"))
-                        .is_some_and(|k| !k.trim().is_empty()),
-                    "Enter a new API key for {name} before changing its endpoint."
-                );
-            }
-        }
-        if !draft
-            .listen
-            .parse::<std::net::SocketAddr>()?
-            .ip()
-            .is_loopback()
-        {
-            ensure!(
-                keys.get("server-token")
-                    .is_some_and(|s| !s.trim().is_empty())
-                    || credential("server-token")?.is_some_and(|s| !s.trim().is_empty()),
-                "Provide a server token before exposing Compute to your network."
-            );
-        }
-        for (name, key) in &keys {
-            ensure!(
-                name == "server-token"
-                    || name
-                        .strip_prefix("key-")
-                        .is_some_and(|id| draft.providers.contains_key(id)),
-                "unknown credential"
-            );
-            ensure!(!key.trim().is_empty(), "empty credential");
-        }
-        let old = keys
-            .keys()
-            .map(|k| {
-                let entry = secret(k)?;
-                let value = match entry.get_password() {
-                    Ok(v) => Some(v),
-                    Err(keyring::Error::NoEntry) => None,
-                    Err(e) => return Err(e.into()),
-                };
-                Ok((entry, value))
-            })
-            .collect::<Result<Vec<_>>>()?;
+        ensure!(
+            draft.profiles == current.profiles
+                && draft.providers == current.providers
+                && draft.active == current.active
+                && draft.proxy == current.proxy
+                && draft.browser_profile == current.browser_profile
+                && draft.origins == current.origins,
+            "Advanced settings changed. Reload before saving."
+        );
         let startup = |enabled| {
             if enabled {
                 app.autolaunch().enable()
@@ -139,19 +103,7 @@ fn save(
         if changed {
             startup(draft.start_at_login)?;
         }
-        let apply = || -> Result<()> {
-            for (k, v) in &keys {
-                secret(k)?.set_password(v)?
-            }
-            draft.save()
-        };
-        if let Err(e) = apply() {
-            for (entry, val) in old {
-                let _ = match val {
-                    Some(v) => entry.set_password(&v),
-                    None => entry.delete_credential(),
-                };
-            }
+        if let Err(e) = connection::persist(&current, &draft, &token_action) {
             if changed {
                 let _ = startup(current.start_at_login);
             }
@@ -161,71 +113,7 @@ fn save(
     };
     inner().map_err(report)
 }
-#[tauri::command]
-async fn test_server(
-    app: AppHandle,
-    draft: Settings,
-    token_present: bool,
-) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || -> Result<String> {
-        draft.validate()?;
-        let addr = draft.listen.parse::<std::net::SocketAddr>()?;
-        if !addr.ip().is_loopback() {
-            ensure!(
-                token_present || credential("server-token")?.is_some_and(|v| !v.trim().is_empty()),
-                "Enter a token to allow network access."
-            );
-        }
 
-        let running = app.state::<Service>().command(&app, "status")? == "running";
-        if running && Settings::load()?.listen == draft.listen {
-            return Ok("Stop the server to test this port.".into());
-        }
-        // Briefly reserve the port without starting a server or evaluating Lua.
-        let socket = std::net::TcpListener::bind(addr).with_context(|| {
-            format!("Can't use {addr}. Check the address or choose another port.")
-        })?;
-        drop(socket);
-        Ok(format!("{addr} is available."))
-    })
-    .await
-    .map_err(report)?
-    .map_err(|e| format!("{e:#}"))
-}
-#[tauri::command]
-async fn test_profile(
-    draft: Settings,
-    profile: String,
-    key: Option<String>,
-) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || -> Result<String> {
-        let provider = &draft
-            .profiles
-            .get(&profile)
-            .context("Select a profile")?
-            .provider;
-        let connection = draft.providers.get(provider).context("Select a provider")?;
-        if connection.authenticated && key.is_none() {
-            let saved = Settings::load()?;
-            ensure!(
-                saved
-                    .providers
-                    .get(provider)
-                    .is_some_and(|v| v.endpoint == connection.endpoint),
-                "Enter the key for this endpoint"
-            );
-        }
-        let start = std::time::Instant::now();
-        compute_inference::test(&draft, Some(&profile), key.as_deref())?;
-        Ok(format!(
-            "Model responded in {:.1} s",
-            start.elapsed().as_secs_f64()
-        ))
-    })
-    .await
-    .map_err(report)?
-    .map_err(report)
-}
 #[tauri::command]
 async fn action(app: AppHandle, name: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<Value> {
@@ -344,8 +232,11 @@ fn main() {
             catalog,
             inventory,
             save,
-            test_server,
-            test_profile,
+            connection::test_server,
+            connection::connection,
+            connection::copy_token,
+            connection::copy_address,
+            icons::app_icon,
             action,
             update
         ])

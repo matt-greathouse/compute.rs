@@ -1,9 +1,12 @@
 import { it, expect } from "vitest";
 import {
-  filter,
+  sections,
+  listener,
   validName,
   validate,
-  profilesFor,
+  visibleApps,
+  appName,
+  type Catalog,
   type Settings,
 } from "./model";
 const s: Settings = {
@@ -36,45 +39,64 @@ const s: Settings = {
   recording: false,
   retention_days: 14,
 };
-it("finds settings by intent", () => {
-  expect(filter("API key")).toEqual(["Providers"]);
-  expect(filter("screen")).toEqual(["Permissions", "Recording"]);
-  expect(filter("MCP")).toEqual(["Server"]);
+it("keeps four primary pages", () =>
+  expect(sections).toEqual(["General", "Apps", "Permissions", "Connections"]));
+it("uses a reachable local endpoint and preserves explicit interfaces", () => {
+  expect(listener("0.0.0.0:7777")).toMatchObject({
+    url: "http://127.0.0.1:7777",
+    network: true,
+  });
+  expect(listener("[::]:7777").url).toBe("http://[::1]:7777");
+  expect(listener("[::1]:7777").network).toBe(false);
+  expect(listener("192.168.2.5:7777").network).toBe(true);
+  expect(listener(s.listen).network).toBe(false);
+  for (const port of ["", "65536", "0", "1.5"])
+    expect(validate({ ...s, listen: "127.0.0.1:" + port })).toContain("port");
 });
-it("protects linked providers and active models", () => {
-  expect(profilesFor(s, "local")).toEqual(["a"]);
-  expect(validate({ ...s, profiles: {} })).toContain("active");
-  expect(validate({ ...s, providers: {} })).toContain("provider");
+it("searches installed apps by command and keeps broken registrations repairable", () => {
+  const app = {
+    id: "zen",
+    title: "Zen",
+    installed: false,
+    capabilities: ["launch"],
+    hosts: [],
+  };
+  const c = {
+    apps: {
+      zen: app,
+      steam: {
+        ...app,
+        installed: true,
+        id: "steam",
+        title: "Steam",
+        capabilities: ["open_library_page"],
+        executable: "/bin/steam",
+      },
+    },
+  } as unknown as Catalog;
+  expect(visibleApps(c, s, "").map((a) => a.id)).toEqual(["steam"]);
+  expect(visibleApps(c, { ...s, apps: { zen: "lost.lua" } }, "launch")).toEqual(
+    [app],
+  );
+  expect(visibleApps(c, s, "library")).toEqual([c.apps.steam]);
+  expect(appName("/bin/steam", c)).toBe("Steam");
+  expect(appName("C:/Program Files/Editor.exe")).toBe("Editor");
 });
 it("rejects unsafe names", () => {
   for (const value of ["../foo", "constructor", "", "__proto__", "operation"])
     expect(validName(value)).toBe(false);
 });
-it("rejects exposed credentials and insecure remote endpoints", () => {
-  expect(validate(s)).toBe("");
-  for (const endpoint of [
-    "http://localhost.evil",
-    "https://name:key@host",
-    "https://example.com?key=x",
-  ]) {
-    expect(
-      validate({
-        ...s,
-        providers: { local: { endpoint, authenticated: true } },
-      }),
-    ).toContain("HTTPS");
-  }
-});
+
 it("bounds retention", () =>
   expect(validate({ ...s, retention_days: 0 })).toContain("retention"));
 
 import { settingsReducer, type Draft } from "./hooks/useSettings";
-import { searchSettings } from "./lib/search";
-it("keeps unsaved fields and secrets through instant preference changes and undo", () => {
+
+it("keeps unsaved fields and token requests through instant preference changes and undo", () => {
   const state: Draft = {
     draft: { ...s, listen: "localhost:8080" },
     saved: s,
-    keys: { "server-token": "temporary" },
+    token: "generate",
   };
   const changed = settingsReducer(state, {
     type: "applied",
@@ -89,25 +111,30 @@ it("keeps unsaved fields and secrets through instant preference changes and undo
     undoing: true,
   });
   expect(undone.draft).toEqual(state.draft);
-  expect(undone.keys).toEqual(state.keys);
+  expect(undone.token).toEqual(state.token);
   expect(undone.undo).toBeUndefined();
   expect(settingsReducer(changed, { type: "discard" })).toEqual({
     draft: changed.saved,
     saved: changed.saved,
-    keys: {},
+    token: "keep",
   });
   expect(
-    settingsReducer(state, { type: "saved", settings: state.draft }).keys,
-  ).toEqual({});
+    settingsReducer(state, { type: "saved", settings: state.draft }).token,
+  ).toEqual("keep");
 });
-it("searches individual rows using keywords", () => {
-  expect(searchSettings("mcp port")).toEqual([
-    { section: "Server", label: "Listen address" },
-  ]);
-  expect(searchSettings("temp")[0].label).toBe("Temperature");
-  expect(searchSettings("unknown")).toEqual([]);
+it("keeps advanced configuration when applying unrelated changes", () => {
+  const saved = {
+    ...s,
+    origins: ["https://example.org"],
+    proxy: "socks5://localhost:1234",
+    browser_profile: "work",
+  };
+  const state = settingsReducer(
+    { saved, draft: saved, token: "keep" },
+    { type: "change", patch: { recording: true } },
+  );
+  expect(state.draft).toEqual({ ...saved, recording: true });
 });
-
 import { hostname, toggleItem, broadens } from "./model";
 it("matches explicit HTTPS hosts and rejects URL fragments and wildcards", () => {
   expect(hostname(" Example.Org ")).toBe("example.org");

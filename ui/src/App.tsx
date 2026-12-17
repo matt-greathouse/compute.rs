@@ -1,12 +1,9 @@
+import { useLayoutEffect } from "react";
 import { Apps } from "./pages/Apps";
 import { General } from "./pages/General";
-import { Models } from "./pages/Models";
-import { Providers } from "./pages/Providers";
-import { Browser } from "./pages/Browser";
-import { Server } from "./pages/Server";
-import { Recording } from "./pages/Recording";
+import { Connections } from "./pages/Connections";
 import { Permissions } from "./pages/Permissions";
-import { Advanced } from "./pages/Advanced";
+
 import type { Info, Section } from "./model";
 import { useSettingsView } from "./hooks/useSettingsView";
 import { Sidebar } from "./components/Sidebar";
@@ -14,32 +11,23 @@ import { SaveBar } from "./components/SaveBar";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import css from "./settings.module.css";
 const subtitles: Record<Section, string> = {
-  Apps: "Choose the tools available to connected clients.",
-  General: "Make Compute feel at home on your desktop.",
-  Models: "Choose a model and set defaults for each workflow.",
-  Providers: "Manage the services your models connect to.",
-  Browsers: "Choose a separate browser profile for automations.",
-  Server: "Manage the shared connection for HTTP and MCP clients.",
-  Recording: "Control when Compute saves video of your desktop.",
-  Permissions: "Choose what Compute can see and control on this computer.",
-  Advanced: "Inspect configuration and troubleshoot local services.",
+  General: "Personalize how Compute works on your desktop.",
+  Apps: "Choose which tools your assistants can use.",
+  Permissions: "Choose what Compute can see and control.",
+  Connections: "Connect an assistant to Compute.",
 };
-
-const pages = {
-  Apps,
-  General: General,
-  Models: Models,
-  Providers: Providers,
-  Browsers: Browser,
-  Server: Server,
-  Recording: Recording,
-  Permissions: Permissions,
-  Advanced: Advanced,
-};
+const pages = { General, Apps, Permissions, Connections };
 export function SettingsApp({ info }: { info: Info }) {
   const view = useSettingsView(info);
   const { busy, tab, dirty, error, notice, undo } = view;
   const Page = pages[tab];
+  const showBar = !!(view.conflict || busy || dirty || notice || error || undo);
+  useLayoutEffect(() => {
+    const field = document.activeElement;
+    if (showBar && field instanceof HTMLElement && field.closest("article")) {
+      field.scrollIntoView({ block: "nearest" });
+    }
+  }, [showBar, dirty, view.conflict, error, view.problem]);
   return (
     <div className={css.shell}>
       <Sidebar view={view} />
@@ -53,7 +41,7 @@ export function SettingsApp({ info }: { info: Info }) {
             <Page view={view} />
           </fieldset>
         </article>
-        {(busy || dirty || notice || error || undo) && <SaveBar view={view} />}
+        {showBar && <SaveBar view={view} />}
       </main>
       <ConfirmDialog view={view} />
     </div>

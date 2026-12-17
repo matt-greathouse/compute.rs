@@ -3,6 +3,7 @@ import { act } from "../lib/commands";
 export function usePermissions(
   visible: boolean,
   warn: (message: string) => void,
+  refresh: number,
 ) {
   const [access, setAccess] = useState<Awaited<ReturnType<typeof act>>>();
   useEffect(() => {
@@ -18,6 +19,6 @@ export function usePermissions(
     return () => {
       active = false;
     };
-  }, [visible, warn]);
+  }, [visible, warn, refresh]);
   return { access, setAccess };
 }

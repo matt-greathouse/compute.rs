@@ -1,6 +1,6 @@
 # compute.rs
 
-**Compute** lets you publish desktop workflows as typed Lua commands, run them from a terminal and expose them over HTTP and MCP. Its Rust daemon serializes native desktop actions. A Tauri tray application manages settings, model connections and permissions.
+**Compute** lets you publish desktop workflows as typed Lua commands, run them from a terminal and expose them over HTTP and MCP. Its Rust daemon serializes native desktop actions. A Tauri tray application manages apps, permissions and assistant connections.
 
 This is a pre-release rewrite of [computer.cpp](https://github.com/matt-greathouse/computer.cpp). See [migration](docs/migration.md), [automation](docs/automation.md) and the [platform and validation matrix](docs/validation.md) before using it with existing workflows.
 
@@ -10,7 +10,7 @@ Version 0.3 provides one server for desktop, browser and application tools. See 
 
 On Windows, extract the entire portable archive and run `compute-desktop.exe` to open Settings. Keep `compute.exe` next to it. Run `.\compute.exe` in PowerShell or put its folder on PATH. On macOS the executables are inside the app bundle under `Contents/MacOS`.
 
-Choose and save an access level under Settings → Permissions first. The server stays off until started. Open Apps to review the detected tools.
+Choose and save an access level under Settings → Permissions first. The server stays off until started. Open Apps to review the detected tools. In Connections, start Compute and copy the MCP address. Open the guide for your assistant to finish setup.
 
 From a checkout with the CLI on PATH, these commands use a local example that needs no model, browser or desktop input.
 
@@ -46,7 +46,7 @@ Launch `target/debug/compute-desktop` (with `.exe` on Windows). For live fronten
 
 ## Settings and privacy
 
-Use `compute config path` to find the per-user TOML file and `compute config init` to write defaults once. Set `COMPUTE_HOME` to select an isolated data directory. Use Settings to configure a provider, model and local server. Provider keys and the server token use the OS credential store. Environment overrides include `COMPUTE_KEY_LOCAL` for the provider named local and `COMPUTE_SERVER_TOKEN` for HTTP.
+Use `compute config path` to find the per-user TOML file and `compute config init` to write defaults once. Set `COMPUTE_HOME` to select an isolated data directory. Configure optional [model profiles and providers](docs/automation.md#models-and-storage) in TOML. Existing credentials remain in the OS credential store. The [Connections](docs/apps.md#one-connection) page manages the server. Environment overrides include `COMPUTE_KEY_LOCAL` for the provider named local and `COMPUTE_SERVER_TOKEN` for HTTP.
 
 The local server defaults to 127.0.0.1 on port 8787. A bearer token is required for network listeners. Set one for local use too when other users or processes can reach the machine. Use a protected transport for remote access. MCP clients can invoke every enabled and permitted app, including native desktop actions. Model requests may transmit screen content to a configured provider. Treat local traces, screenshots, operation results and recordings as sensitive.
 

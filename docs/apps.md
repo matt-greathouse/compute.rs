@@ -13,7 +13,13 @@ compute server start
 
 The final command runs in the foreground. From a second terminal use `compute server status` and `compute server stop`. The tray controls the same server. Quitting Settings leaves it running. There is one listener per Compute data directory. The private desktop daemon remains separate.
 
-Connect MCP clients to `http://127.0.0.1:8787/mcp` by default. Set a bearer token under Server. Every authorized client shares the same permission policy. Address, origin and token changes require a restart. Use Refresh after installing or removing apps and request `tools/list` again in clients that cache tool names. The server checks for catalog changes before each request.
+Connect MCP clients to `http://127.0.0.1:8787/mcp` by default. Open **Connections** to start or stop the server. Copy the displayed MCP address, which follows the running port even when started with `--listen`. Expand a client guide for [Codex](https://developers.openai.com/codex/mcp/), [Claude Code](https://code.claude.com/docs/en/mcp) or another Streamable HTTP client. [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) requires a supported tunnel or remote endpoint. Compute does not edit client configuration.
+
+**Advanced connection settings** lets you change the port, generate a token or enable network access. Local authentication is optional. Without a token, other local processes can use your tools. For a token, select Generate token, save, then use Copy token. Keep the clipboard private. To rotate a stored token, stop the server, regenerate, confirm and save. Restart all affected servers and update clients. Stored credentials are shared across v2 data directories for the OS account. An environment override takes precedence.
+
+Network access listens on all IPv4 interfaces. Saving creates a token when needed. Protect remote traffic with TLS through a trusted proxy. The CLI requires an existing token for a network listener. Every client shares the same permissions. Restart after changing the address, allowed origins or token. Troubleshooting tests the listener or port and opens the log.
+
+Open **Apps** to refresh discovery or run `compute apps refresh`. Select an app to review tools, enable or disable them, or choose a preferred browser. Use Add app to locate a missing program or register a Lua app. Use **Permissions** to grant or remove access to individual executables and HTTPS hostnames. Refresh clients that cache `tools/list` after changes.
 
 ## Access levels
 

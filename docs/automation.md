@@ -56,7 +56,7 @@ Browser inspection uses a separate Chromium profile and requests read-only evalu
 
 ## HTTP and MCP
 
-Register `examples/hello.lua` as `app` in Settings → Apps. Run `compute server start` to serve all available integrations. See [Apps and access](apps.md). The default listener is `127.0.0.1:8787`. Set a server token and send `Authorization: Bearer TOKEN`. A non-loopback listener requires a token. Protect all network access with TLS through a trusted proxy. An allowed caller can invoke registered commands and access operation data. Every client shares the current access policy.
+Register `examples/hello.lua` as `app` in Settings → Apps. Run `compute server start` to serve all available integrations. See [Apps and access](apps.md). The default listener is `127.0.0.1:8787`. For authenticated connections, set a server token and send `Authorization: Bearer TOKEN`. A non-loopback listener requires a token. Protect all network access with TLS through a trusted proxy. An allowed caller can invoke registered commands and access operation data. Every client shares the current access policy.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
@@ -74,4 +74,25 @@ MCP supports initialize, ping, tools/list and tools/call over JSON POST. Choose 
 
 ## Models and storage
 
-The configured provider endpoint is an OpenAI-compatible API base such as `http://127.0.0.1:8000/v1`. The client appends `/chat/completions`. For remote endpoints use HTTPS. Test a saved profile with `compute model test --profile main`. Environment overrides take precedence over saved credentials. Use the Settings app to enable per-command recording and choose retention. Expired recordings are cleaned up at the next recording. This policy excludes traces, captures and artifacts. Review and remove sensitive data separately.
+Models are optional for assistant connections. For workflows that call a model, edit the file shown by `compute config path`. Update the existing values in place. Keep top-level settings before tables. This example shows the relevant fields only.
+
+```toml
+active = "main"
+browser_profile = "default"
+proxy = ""
+origins = []
+
+[providers.local]
+endpoint = "http://127.0.0.1:8000/v1"
+authenticated = false
+
+[profiles.main]
+provider = "local"
+model = "local-model"
+temperature = 0.7
+timeout = 120
+```
+
+When authentication is enabled, supply `COMPUTE_KEY_LOCAL` for this provider or keep its existing stored key. Never put credentials in TOML. Review the provider URL before reusing credentials. Model calls and CLI profile tests require Full Access.
+
+The configured provider endpoint is an OpenAI-compatible API base such as `http://127.0.0.1:8000/v1`. The client appends `/chat/completions`. For remote endpoints use HTTPS. Test a saved profile with `compute model test --profile main`. Environment overrides take precedence over saved credentials. Use Settings → General to enable per-command recording and choose retention. Expired recordings are cleaned up at the next recording. This policy excludes traces, captures and artifacts. Review and remove sensitive data separately.

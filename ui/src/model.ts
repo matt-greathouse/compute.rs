@@ -2,22 +2,51 @@ import type { Settings } from "./settings.generated";
 export type { Settings, Profile, Provider } from "./settings.generated";
 export type Info = {
   settings: Settings;
-  path: string;
+  updates: boolean;
   platform: string;
   version: string;
 };
-export const sections = {
-  General: "appearance theme light dark system startup login updates version",
-  Apps: "integrations lua steam discord packages installed catalog",
-  Permissions:
-    "desktop accessibility screen capture access privacy allowlist websites",
-  Browsers: "chrome firefox chromium edge brave zen proxy profile",
-  Models: "profiles test active temperature timeout parameters generation",
-  Providers: "api keys endpoint ai authentication token connections",
-  Server: "http mcp origins port token local",
-  Recording: "retention screen video storage",
-  Advanced: "config file logs diagnostics folder updates",
-};
+export const sections = [
+  "General",
+  "Apps",
+  "Permissions",
+  "Connections",
+] as const;
+export type Section = (typeof sections)[number];
+export type TokenAction = "keep" | "generate" | "rotate";
+export function listener(listen: string) {
+  const i = listen.lastIndexOf(":");
+  const host = listen.slice(0, i),
+    port = listen.slice(i + 1);
+  const network = !(host === "[::1]" || host.startsWith("127."));
+  const local =
+    host === "0.0.0.0" ? "127.0.0.1" : host === "[::]" ? "[::1]" : host;
+  return { network, host, port, url: "http://" + local + ":" + port };
+}
+export function visibleApps(c: Catalog, s: Settings, query: string) {
+  const term = query.trim().toLowerCase();
+  return Object.values(c.apps)
+    .filter(
+      (a) =>
+        (a.installed ||
+          Object.hasOwn(s.apps, a.id) ||
+          Object.hasOwn(s.executables, a.id)) &&
+        [a.title, a.id, ...a.hosts, ...a.capabilities]
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+    )
+    .sort((a, b) => a.title.localeCompare(b.title));
+}
+export function appName(path: string, c?: Catalog) {
+  return (
+    Object.values(c?.apps ?? {}).find((a) => a.executable === path)?.title ??
+    path
+      .split(/[\\/]/)
+      .pop()!
+      .replace(/\.exe$/i, "")
+  );
+}
 export type Integration = {
   id: string;
   title: string;
@@ -66,56 +95,14 @@ export function broadens(saved: Settings, next: Settings) {
     )
   );
 }
-export type Section = keyof typeof sections;
-export function filter(query: string) {
-  return (Object.keys(sections) as Section[]).filter((k) =>
-    (k + " " + sections[k]).toLowerCase().includes(query.toLowerCase().trim()),
-  );
-}
+
 export const validName = (name: string) =>
   /^[a-zA-Z0-9_-]{1,70}$/.test(name) &&
   !["__proto__", "constructor", "prototype", "operation"].includes(name);
-export const profilesFor = (s: Settings, provider: string) =>
-  Object.keys(s.profiles).filter((k) => s.profiles[k].provider === provider);
 export function validate(s: Settings) {
-  if (!s.profiles[s.active]) return "Choose an existing active model.";
-  for (const [name, p] of Object.entries(s.profiles)) {
-    if (!validName(name)) return "Choose a valid profile name.";
-    if (
-      p.temperature < 0 ||
-      p.temperature > 2 ||
-      !Number.isFinite(p.temperature)
-    )
-      return "Choose a temperature from 0 to 2.";
-    if (!p.model.trim()) return "Enter a model for " + name + ".";
-    if (!s.providers[p.provider]) return "Select a provider for " + name + ".";
-    if (!Number.isInteger(p.timeout) || p.timeout < 1 || p.timeout > 3600)
-      return "Use a timeout from 1 to 3,600 seconds.";
-  }
-  for (const [name, v] of Object.entries(s.providers)) {
-    if (!validName(name)) return "Choose a valid provider name.";
-    try {
-      const u = new URL(v.endpoint);
-      if (
-        u.username ||
-        u.password ||
-        u.search ||
-        u.hash ||
-        !(
-          u.protocol === "https:" ||
-          (u.protocol === "http:" &&
-            ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname))
-        )
-      )
-        throw Error();
-    } catch {
-      return (
-        "Use HTTPS or a localhost URL without credentials for " + name + "."
-      );
-    }
-  }
-  if (!validName(s.browser_profile))
-    return "Use letters, numbers, underscores or hyphens for the browser profile.";
+  const { port } = listener(s.listen);
+  if (!/^\d+$/.test(port) || +port < 1 || +port > 65535)
+    return "Choose a port from 1 to 65,535.";
   if (
     !Number.isInteger(s.retention_days) ||
     s.retention_days < 1 ||

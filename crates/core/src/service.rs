@@ -30,13 +30,13 @@ impl Owner {
             root: root.into(),
             id: uuid::Uuid::new_v4(),
         };
-        owner.publish("starting", "")?;
+        owner.publish("starting", "", "none")?;
         Ok(owner)
     }
-    pub fn publish(&self, status: &str, listen: &str) -> Result<()> {
+    pub fn publish(&self, status: &str, listen: &str, auth: &str) -> Result<()> {
         write_json(
             &self.root.join("server.json"),
-            &json!({"id":self.id,"status":status,"listen":listen,"pid":std::process::id()}),
+            &json!({"id":self.id,"status":status,"listen":listen,"auth":auth,"pid":std::process::id()}),
         )
     }
     pub fn stopping(&self) -> bool {

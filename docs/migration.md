@@ -1,5 +1,11 @@
 # Upgrading to Compute 0.3
 
+## Settings changes in 0.3
+
+Existing 0.3 settings and keys remain usable. General includes recording and update preferences. Apps includes browser selection and integration controls. Permissions manages allowlists. Connections replaces Server and includes troubleshooting. Models and providers, browser profile names, proxies and allowed origins remain in [TOML](automation.md#models-and-storage).
+
+Use `compute config path` to locate the file. Settings automatically picks up external edits. If an edit conflicts with your draft, copy any changes you want to keep before choosing Reload. Reapply them after reloading.
+
 ## From 0.2
 
 1. Stop the old server and daemon, then quit Settings. Keep the existing v2 data directory, providers, credentials and profiles.
@@ -14,7 +20,7 @@
 1. Stop existing workflows and HTTP services. Use the old executable to run `compute daemon stop` and quit the old tray application. Keep its files if you may need to roll back.
 2. Unset any old COMPUTE_HOME override, or choose a **new empty directory**. An explicit override is used as-is. Otherwise the new directory is the previous default Compute configuration root with a v2 subdirectory. Run `compute config path` to see the exact location.
 3. Review inherited environment variables. COMPUTE_KEY_LOCAL and COMPUTE_SERVER_TOKEN still override the keyring. Clear stale COMPUTE_SESSION and COMPUTE_TOKEN values. Stored credentials now use the compute.rs.v2 service and are shared across v2 homes.
-4. Run `compute config init` once or open Settings. Recreate providers, profiles and trusted app registrations. Enter credentials again, test connections and save. The desktop app registration starts enabled. Choose an access level before starting the server.
+4. Run `compute config init` once or open Settings. Recreate trusted app registrations in Apps. For workflows that use models, restore provider and profile tables in TOML and supply credentials via environment variables. The desktop app registration starts enabled. Choose an access level before starting the server.
 5. Run `compute doctor` and check native permissions. Set up recording, browser profiles and startup preferences again as needed. Point HTTP clients at /v2 and refresh MCP tool discovery.
 
 There is no automatic conversion of settings, secrets, history, browser data, recordings or artifacts. To roll back, quit the new service and daemon and return to the previous executable, environment and configuration. Never run two versions against the same desktop concurrently.

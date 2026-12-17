@@ -1,12 +1,17 @@
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 /// Inventory is only used by the local permission picker. A match grants nothing.
 pub fn installed() -> Vec<PathBuf> {
-    let mut paths = BTreeSet::new();
-    let mut collect = |p: PathBuf| {
+    sources().into_keys().collect()
+}
+
+/// Map canonical identities to the OS launchers that carry their icons.
+pub fn sources() -> BTreeMap<PathBuf, PathBuf> {
+    let mut paths = BTreeMap::new();
+    let mut collect = |p: PathBuf, icon: PathBuf| {
         if let Some(c) = canonical(&p) {
-            paths.insert(c);
+            paths.insert(c, icon);
         }
     };
     #[cfg(windows)]
@@ -33,7 +38,7 @@ pub fn installed() -> Vec<PathBuf> {
             .output()
         {
             for line in String::from_utf8_lossy(&result.stdout).lines() {
-                collect(line.into())
+                collect(line.into(), line.into())
             }
         }
     }
@@ -61,6 +66,7 @@ pub fn installed() -> Vec<PathBuf> {
                     collect(
                         app.join("Contents/MacOS")
                             .join(String::from_utf8_lossy(&out.stdout).trim()),
+                        app,
                     )
                 }
             }
@@ -91,11 +97,11 @@ pub fn installed() -> Vec<PathBuf> {
                         continue;
                     }
                     for prefix in ["/usr/bin", "/usr/local/bin", "/snap/bin"] {
-                        collect(Path::new(prefix).join(bin));
+                        collect(Path::new(prefix).join(bin), entry.path());
                     }
                 }
             }
         }
     }
-    paths.into_iter().collect()
+    paths
 }

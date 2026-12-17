@@ -5,7 +5,7 @@
 - Share one HTTP/MCP server between the tray and CLI. Replace single-file serving with the app catalog.
 - Add browser, Discord and Steam integrations, package manifests and local discovery.
 - Require a saved access choice, enforce application and site permissions and restrict Lua in Limited Access.
-- Separate Apps and Permissions from server configuration. See [migration](docs/migration.md) before upgrading.
+- Simplify Settings to General, Apps, Permissions and Connections. Add native icons, an application picker, client guides and optional token generation. Move model and provider editing to TOML. See [migration](docs/migration.md) before upgrading.
 
 ## 0.2.0
 

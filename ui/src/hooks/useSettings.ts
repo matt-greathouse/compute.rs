@@ -1,26 +1,27 @@
 import { useReducer } from "react";
-import { validate, type Settings } from "../model";
+import { validate, type Settings, type TokenAction } from "../model";
 
 export type Preference = Pick<Settings, "theme" | "start_at_login">;
 export type Draft = {
   saved: Settings;
   draft: Settings;
-  keys: Record<string, string>;
+  token: TokenAction;
   undo?: Partial<Preference>;
 };
 type Action =
   | { type: "change"; patch: Partial<Settings> }
-  | { type: "keys"; keys: Draft["keys"] }
+  | { type: "token"; token: TokenAction }
   | { type: "applied"; patch: Partial<Preference>; undoing: boolean }
   | { type: "saved"; settings: Settings }
+  | { type: "dismiss" }
   | { type: "discard" };
 
 export function settingsReducer(state: Draft, event: Action): Draft {
   switch (event.type) {
     case "change":
       return { ...state, draft: { ...state.draft, ...event.patch } };
-    case "keys":
-      return { ...state, keys: event.keys };
+    case "token":
+      return { ...state, token: event.token };
     case "applied": {
       const previous = Object.fromEntries(
         Object.keys(event.patch).map((k) => [
@@ -36,19 +37,21 @@ export function settingsReducer(state: Draft, event: Action): Draft {
       };
     }
     case "saved":
-      return { draft: event.settings, saved: event.settings, keys: {} };
+      return { draft: event.settings, saved: event.settings, token: "keep" };
+    case "dismiss":
+      return { ...state, undo: undefined };
     case "discard":
-      return { draft: state.saved, saved: state.saved, keys: {} };
+      return { draft: state.saved, saved: state.saved, token: "keep" };
   }
 }
 export function useSettings(initial: Settings) {
   const [state, dispatch] = useReducer(settingsReducer, {
     draft: initial,
     saved: initial,
-    keys: {},
+    token: "keep",
   });
   const dirty =
     JSON.stringify(state.draft) !== JSON.stringify(state.saved) ||
-    Object.values(state.keys).some(Boolean);
+    state.token !== "keep";
   return { ...state, dispatch, dirty, problem: validate(state.draft) };
 }

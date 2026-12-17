@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { act, type ServiceStatus } from "../lib/commands";
 export function useServer() {
   const [status, setStatus] = useState<ServiceStatus>("checking");
+  const [revision, bump] = useState(0);
   const [restart, markRestart] = useState(false);
   useEffect(() => {
     let active = true,
@@ -10,6 +11,7 @@ export function useServer() {
     const events = listen<ServiceStatus>("server-status", ({ payload }) => {
       if (!active) return;
       received = true;
+      bump((v) => v + 1);
       setStatus(payload);
       if (payload === "stopped" || payload === "running") markRestart(false);
     });
@@ -26,5 +28,11 @@ export function useServer() {
       void events.then((off) => off());
     };
   }, []);
-  return { status, running: status === "running", restart, markRestart };
+  return {
+    revision,
+    status,
+    running: status === "running",
+    restart,
+    markRestart,
+  };
 }

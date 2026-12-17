@@ -459,6 +459,13 @@ pub fn serve(addr: Option<SocketAddr>) -> Result<()> {
     let rev = revision()?;
     let token = credential("server-token").context("cannot check server token")?;
     let server = Arc::new(Server::new(s, addr, token)?);
+    let auth = if server.token.is_none() {
+        "none"
+    } else if std::env::var_os("COMPUTE_SERVER_TOKEN").is_some() {
+        "environment"
+    } else {
+        "stored"
+    };
     let live = Arc::new(Live {
         initial: server.clone(),
         snapshot: std::sync::Mutex::new((rev, server)),
@@ -466,7 +473,7 @@ pub fn serve(addr: Option<SocketAddr>) -> Result<()> {
     let router = Router::new().fallback(handler).with_state(live);
     tokio::runtime::Runtime::new()?.block_on(async move {
         let listener=tokio::net::TcpListener::bind(addr).await?;
-        owner.publish("running",&listener.local_addr()?.to_string())?;
+        owner.publish("running",&listener.local_addr()?.to_string(),auth)?;
         eprintln!("Compute listening at http://{addr}");
         let stop = async {
             loop {
@@ -484,6 +491,19 @@ pub fn serve(addr: Option<SocketAddr>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn network_requires_a_nonempty_token_before_app_discovery() {
+        for token in [None, Some(String::from("   "))] {
+            let result = Server::new(Settings::default(), "0.0.0.0:8787".parse().unwrap(), token);
+            assert!(
+                result
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains("COMPUTE_SERVER_TOKEN")
+            );
+        }
+    }
     #[test]
     fn path_filter() {
         let mut v =

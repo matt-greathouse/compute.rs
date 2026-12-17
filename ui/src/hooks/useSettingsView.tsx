@@ -1,18 +1,17 @@
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  filter,
   broadens,
+  listener,
   type Catalog,
-  profilesFor,
   validName,
   type Info,
   type Settings,
   type Section,
+  type TokenAction,
 } from "../model";
 import { act } from "../lib/commands";
-import { searchSettings } from "../lib/search";
 import { useSettings, type Preference } from "./useSettings";
 import { usePermissions } from "./usePermissions";
 import { useServer } from "./useServer";
@@ -29,38 +28,91 @@ export function useSettingsView(info: Info) {
   const {
     saved,
     draft: s,
-    keys,
+    token,
     undo,
     dispatch,
     dirty,
     problem,
   } = useSettings(info.settings);
-  const setKeys = (keys: Record<string, string>) =>
-    dispatch({ type: "keys", keys });
-  const { status, running, restart, markRestart } = useServer();
-  const [focus, setFocus] = useState<{ label: string }>();
   const [tab, select] = useState<Section>(
-      info.settings.access === "unconfigured" ? "Permissions" : "General",
-    ),
-    [q, search] = useState(""),
-    [notice, tell] = useState(""),
+    saved.access === "unconfigured" ? "Permissions" : "General",
+  );
+  const [notice, tell] = useState(""),
     [error, warn] = useState(""),
-    [busy, work] = useState(false),
-    [modal, ask] = useState<Modal | null>(null),
-    [newName, name] = useState(""),
-    [selected, pick] = useState(s.active),
-    [provider, choose] = useState(s.profiles[s.active].provider),
-    [connectionStatus, report] = useState<Record<string, string>>({});
-  const { access, setAccess } = usePermissions(tab === "Permissions", warn);
+    [busy, work] = useState(false);
+  const [modal, ask] = useState<Modal | null>(null),
+    [newName, name] = useState("");
+  const lastScan = useRef("");
   const [catalog, setCatalog] = useState<Catalog>();
-  const [refresh, setRefresh] = useState(0);
-  const [inventory, setInventory] = useState<string[]>([]);
+  const [external, setExternal] = useState<Settings>();
+  const [refresh, update] = useState(0);
+  const { access, setAccess } = usePermissions(
+    tab === "Permissions",
+    warn,
+    refresh,
+  );
+  const server = useServer();
+  const { markRestart, running } = server;
   useEffect(() => {
-    if (tab !== "Apps" && tab !== "Permissions" && tab !== "Browsers") return;
+    document.documentElement.dataset.theme = s.theme;
+  }, [s.theme]);
+  useEffect(() => {
+    const refreshView = () => update((v) => v + 1);
+    const events = [
+      listen<Section>("navigate", (e) => navigate(e.payload)),
+      listen<string>("notice", (e) => warn(e.payload)),
+      listen("settings-changed", refreshView),
+    ];
+    window.addEventListener("focus", refreshView);
+    return () => {
+      events.forEach((event) => void event.then((f) => f()));
+      window.removeEventListener("focus", refreshView);
+    };
+  }, []);
+  useEffect(() => {
+    if (busy) return;
     let active = true;
-    void invoke<Catalog>("catalog", { draft: s, refresh: false })
-      .then((c) => {
-        if (active) setCatalog(c);
+    void invoke<Info>("settings")
+      .then(({ settings }) => {
+        if (!active) return;
+        if (JSON.stringify(settings) === JSON.stringify(saved)) {
+          setExternal(undefined);
+          return;
+        }
+        if (
+          running &&
+          (settings.listen !== saved.listen ||
+            JSON.stringify(settings.origins) !== JSON.stringify(saved.origins))
+        )
+          markRestart(true);
+        if (dirty || modal) {
+          setExternal(settings);
+          return;
+        }
+        setExternal(undefined);
+        dispatch({ type: "saved", settings });
+        tell("Settings updated from disk");
+        warn("");
+      })
+      .catch((e) => {
+        if (active) warn(String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [refresh, busy, dirty, modal, saved, running, markRestart, dispatch]);
+  useEffect(() => {
+    if (tab !== "Apps" && tab !== "Permissions") {
+      lastScan.current = "";
+      return;
+    }
+    let active = true;
+    const scan = tab + refresh;
+    const rescan = tab === "Apps" && lastScan.current !== scan;
+    lastScan.current = scan;
+    void invoke<Catalog>("catalog", { draft: s, refresh: rescan })
+      .then((result) => {
+        if (active) setCatalog(result);
       })
       .catch((e) => {
         if (active) warn(String(e));
@@ -69,41 +121,15 @@ export function useSettingsView(info: Info) {
       active = false;
     };
   }, [s, tab, refresh]);
-  useEffect(() => {
-    if (tab === "Permissions" && s.access === "limited")
-      void invoke<string[]>("inventory")
-        .then(setInventory)
-        .catch((e) => warn(String(e)));
-  }, [tab, s.access, refresh]);
-  function refreshApps() {
-    return task(async () => {
-      await invoke("catalog", { draft: s, refresh: true });
-      setRefresh((v) => v + 1);
-      tell("App list refreshed");
-    });
-  }
-  function executable(id?: string) {
-    return task(async () => {
-      const { path } = await act("select-executable");
-      if (!path) return;
-      if (id) change({ executables: { ...s.executables, [id]: path } });
-      else change({ allowed_apps: [...new Set([...s.allowed_apps, path])] });
-    });
-  }
-  const finder = useRef<HTMLInputElement>(null);
-  const profile = s.profiles[selected] ?? s.profiles[s.active],
-    connection = s.providers[provider] ?? s.providers[profile.provider];
 
   function change(patch: Partial<Settings>) {
     dispatch({ type: "change", patch });
-    report({});
     tell("");
     warn("");
   }
-  function navigate(section: Section, label?: string) {
-    setFocus(label ? { label } : undefined);
+  function navigate(section: Section) {
     select(section);
-    search("");
+    dispatch({ type: "dismiss" });
     warn("");
     tell("");
   }
@@ -120,134 +146,119 @@ export function useSettingsView(info: Info) {
       work(false);
     }
   }
-  useEffect(() => {
-    document.documentElement.dataset.theme = s.theme;
-  }, [s.theme]);
-  useEffect(() => {
-    const nav = listen<Section>("navigate", (e) => navigate(e.payload)),
-      msg = listen<string>("notice", (e) => warn(e.payload));
-    const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        finder.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => {
-      void nav.then((f) => f());
-      void msg.then((f) => f());
-      window.removeEventListener("keydown", key);
-    };
-  }, []);
-  useEffect(() => {
-    if (!focus) return;
-    const row = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-setting]"),
-    ).find((el) => el.dataset.setting === focus.label);
-    const item = row?.querySelector<HTMLElement>(
-      "input:enabled,select:enabled,textarea:enabled,button:enabled",
-    );
-    item?.focus();
-    row?.scrollIntoView({ block: "center" });
-  }, [focus]);
+  function executable(id?: string) {
+    return task(async () => {
+      const { path } = await act("select-executable");
+      if (!path) return;
+      if (id) change({ executables: { ...s.executables, [id]: path } });
+      else change({ allowed_apps: [...new Set([...s.allowed_apps, path])] });
+    });
+  }
   function commit(
     patch?: Partial<Preference>,
     undoing = false,
     confirmed = false,
   ): Promise<void> {
-    if (!patch && !confirmed && broadens(saved, s)) {
+    if (external) {
+      warn("Review changes made outside Compute first.");
+      return Promise.resolve();
+    }
+    const network =
+      listener(s.listen).network && !listener(saved.listen).network;
+    const accessChange = broadens(saved, s);
+    const recording =
+      s.access === "full" &&
+      s.recording &&
+      (saved.access !== "full" || !saved.recording);
+    if (
+      !patch &&
+      !confirmed &&
+      (accessChange || network || recording || token === "rotate")
+    ) {
+      const hint = [
+        recording
+          ? "Recording will save everything visible during commands, including other apps."
+          : "",
+        accessChange
+          ? s.access === "full"
+            ? "Connected clients and trusted Lua apps can control your desktop and access local files."
+            : "Newly allowed apps, websites or tools will be available to automation. Only enable apps you trust."
+          : "",
+        network
+          ? "Other computers will be able to connect. Protect traffic with TLS. Saving creates a token if needed."
+          : "",
+        token === "rotate"
+          ? "This replaces the saved token shared by your Compute profiles. Restart other servers and update each client."
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
       ask({
-        title: "Allow this access?",
-        hint:
-          s.access === "full"
-            ? "Compute tools and trusted Lua apps can control your desktop and access local files. Connected clients can run enabled apps."
-            : "Selected apps and websites will become available to automation. Review the list before saving.",
-        label: "Allow and save",
+        title: network
+          ? "Enable network access?"
+          : token === "rotate"
+            ? "Regenerate token?"
+            : recording && !accessChange
+              ? "Enable screen recording?"
+              : "Allow this access?",
+        hint,
+        label: "Confirm and save",
         run: () => void commit(undefined, false, true),
       });
       return Promise.resolve();
     }
     return task(async () => {
-      const draft = patch
-        ? { ...saved, ...patch }
-        : { ...s, origins: s.origins.map((o) => o.trim()).filter(Boolean) };
-      const credentials = patch
-        ? {}
-        : Object.fromEntries(Object.entries(keys).filter(([, v]) => v));
-      await invoke("save", { draft, previous: saved, keys: credentials });
+      const draft = patch ? { ...saved, ...patch } : s;
+      await invoke("save", {
+        draft,
+        previous: saved,
+        tokenAction: patch ? "keep" : token,
+      });
       if (patch) dispatch({ type: "applied", patch, undoing });
       else {
         dispatch({ type: "saved", settings: draft });
-        if (
-          running &&
-          (s.listen !== saved.listen ||
-            JSON.stringify(s.origins) !== JSON.stringify(saved.origins) ||
-            keys["server-token"])
-        )
+        if (running && (s.listen !== saved.listen || token !== "keep"))
           markRestart(true);
       }
-      tell(undoing ? "Preference restored" : "Saved");
+      tell(
+        undoing
+          ? "Preference restored"
+          : !patch && token !== "keep"
+            ? "Token saved. Copy it from Connections."
+            : "Saved",
+      );
     });
   }
   function discard() {
+    if (external) {
+      ask({
+        title: "Load changes from disk?",
+        hint: "This will discard your unsaved edits.",
+        label: "Discard and reload",
+        danger: true,
+        run: () => {
+          dispatch({ type: "saved", settings: external });
+          setExternal(undefined);
+          warn("");
+          tell("Settings reloaded");
+        },
+      });
+      return;
+    }
     dispatch({ type: "discard" });
-    report({});
-    pick(saved.active);
-    choose(saved.profiles[saved.active].provider);
     tell("Changes discarded");
     warn("");
   }
-  function model(update: Partial<typeof profile>) {
-    change({
-      profiles: { ...s.profiles, [selected]: { ...profile, ...update } },
-    });
-  }
-  function updateProvider(update: Partial<typeof connection>) {
-    change({
-      providers: { ...s.providers, [provider]: { ...connection, ...update } },
-    });
-  }
-  function secret(id: string) {
-    return (
-      <input
-        type="password"
-        aria-label={id === "server-token" ? "Server token" : "API key"}
-        autoComplete="new-password"
-        placeholder="Enter a new secret"
-        value={keys[id] ?? ""}
-        onChange={(e) => {
-          setKeys({ ...keys, [id]: e.target.value });
-          report({});
-        }}
-      />
-    );
-  }
-  function test(id: string) {
-    return task(async () => {
-      try {
-        const message = await invoke<string>("test_profile", {
-          draft: s,
-          profile: id,
-          key: keys["key-" + s.profiles[id].provider] || null,
-        });
-        report({ ...connectionStatus, [id]: message });
-        tell(message);
-      } catch (e) {
-        report({ ...connectionStatus, [id]: String(e) });
-        throw e;
-      }
-    });
-  }
   function run(action: string) {
     return task(async () => {
-      const result = await act(action);
+      const r = await act(action);
       if (["start", "stop", "restart"].includes(action)) {
         markRestart(false);
         tell(action === "stop" ? "Server stopped" : "Server is ready");
       } else if (action === "request" || action === "permissions") {
-        setAccess(result);
+        setAccess(r);
         tell("Access checked");
-      } else if (result.message) tell(result.message);
+      } else if (r.message) tell(r.message);
     });
   }
   function checkUpdates() {
@@ -266,125 +277,78 @@ export function useSettingsView(info: Info) {
         });
     });
   }
-  function add(kind: "profile" | "provider" | "app") {
-    name("");
-    ask({
-      name: true,
-      title: "Add " + kind,
-      hint:
-        kind === "app"
-          ? "Choose the package ID, then select its app.toml or a trusted Lua file. In Full Access these run with your user permissions."
-          : "Use letters, numbers, underscores and hyphens.",
-      label: kind === "app" ? "Choose file…" : "Add " + kind,
-      used: Object.keys(
-        kind === "app"
-          ? { ...s.apps, ...catalog?.apps }
-          : kind === "provider"
-            ? s.providers
-            : s.profiles,
-      ),
-      run: (n) => {
-        if (kind === "profile") {
-          change({
-            profiles: { ...s.profiles, [n]: { ...profile, provider } },
-          });
-          pick(n);
-        }
-        if (kind === "provider") {
-          change({
-            providers: {
-              ...s.providers,
-              [n]: { endpoint: "", authenticated: true },
-            },
-          });
-          choose(n);
-        }
-        if (kind === "app")
-          void task(async () => {
-            const r = await act("select");
-            if (r.path) change({ apps: { ...s.apps, [n]: r.path } });
-          });
-      },
+  function register(id: string) {
+    return task(async () => {
+      const { path } = await act("select");
+      if (path) change({ apps: { ...s.apps, [id]: path } });
     });
   }
-  function remove(kind: "profiles" | "providers" | "apps", id: string) {
+  function add() {
+    name("");
+    ask({
+      title: "Add Lua app",
+      name: true,
+      hint: "Enter the package ID, then choose app.toml or a trusted Lua file. Full Access lets Lua run with your user permissions.",
+      label: "Choose file…",
+      used: Object.keys({ ...s.apps, ...catalog?.apps }),
+      run: register,
+    });
+  }
+  function remove(id: string) {
     ask({
       title: "Remove " + id + "?",
-      hint: "You can discard this change before saving. Local files will remain on disk.",
+      hint: "Local files will remain on disk.",
       label: "Remove",
       danger: true,
       run: () => {
-        const list = { ...s[kind] };
-        delete list[id];
-        change({ [kind]: list });
-        if (kind === "profiles") pick(s.active);
-        if (kind === "providers") {
-          choose(s.profiles[s.active].provider);
-          const next = { ...keys };
-          delete next["key-" + id];
-          setKeys(next);
-        }
+        const apps = { ...s.apps };
+        delete apps[id];
+        change({ apps });
       },
     });
   }
-  const linked = profilesFor(s, provider),
-    results = q.trim()
-      ? searchSettings(q)
-      : filter("").map((section) => ({ section, label: "" })),
-    invalidName =
-      modal?.name && (!validName(newName) || modal.used?.includes(newName));
-
+  function setToken(value: TokenAction) {
+    dispatch({ type: "token", token: value });
+    warn("");
+    tell("");
+  }
+  const invalidName =
+    modal?.name && (!validName(newName) || modal.used?.includes(newName));
   return {
     info,
     catalog,
-    inventory,
-    refreshApps,
     executable,
     s,
     saved,
-    keys,
+    token,
+    setToken,
     dirty,
     problem,
     undo,
-    connectionStatus,
-    status,
+    ...server,
     tab,
-    q,
     notice,
     error,
     busy,
     modal,
     newName,
     name,
-    selected,
-    pick,
-    provider,
-    choose,
-    running,
     access,
-    restart,
-    finder,
-    profile,
-    connection,
     change,
     navigate,
     task,
-    search,
     commit,
     discard,
-    model,
-    updateProvider,
-    secret,
-    test,
     run,
     checkUpdates,
     add,
     remove,
-    linked,
-    results,
+    register,
     invalidName,
     ask,
     tell,
+    refresh,
+    conflict: !!external,
   };
 }
 export type View = ReturnType<typeof useSettingsView>;
