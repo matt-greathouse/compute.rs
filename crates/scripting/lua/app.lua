@@ -436,8 +436,10 @@ local function make_app_context(command_name, input)
         response = current
         break
       end
-      ac.sleep(250)
-    until ac.monotonic_ms() >= deadline
+      -- Cancellation can interrupt desktop.wait between approval polls.
+      local waited, err = pcall(ac.sleep, 250)
+      if not waited and not self:cancelled() then error(err, 0) end
+    until waited and ac.monotonic_ms() >= deadline
     self._ac_paused_ms = (tonumber(self._ac_paused_ms) or 0) + (ac.monotonic_ms() - wait_started)
 
     if not response then
