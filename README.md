@@ -12,11 +12,19 @@ Browser controls require a [connected compute.rs extension](docs/browser.md) in 
 
 The built-in [Amazon.com app](docs/apps.md#amazoncom) uses the preferred browser to search products, read reviews, view the cart and add exact variants.
 
+## Use ChatGPT Desktop
+
+1. Open the compute.rs desktop app. In **Permissions**, save an access level and review enabled apps. Limited Access lets you choose individual programs and websites.
+2. Install the **compute.rs** plugin in ChatGPT Desktop from a source you trust. For development, use the [included marketplace](docs/apps.md#chatgpt-desktop).
+3. In a new local chat, try **@compute.rs check desktop status without taking a screenshot**.
+
+The plugin starts the local CLI automatically. Leave the HTTP server off. Tool results go to the chat and can include screenshots in Full Access.
+
 ## Try a local example
 
 On Windows, extract the entire portable archive and run `compute-desktop.exe` to open Settings. Keep `compute.exe` and `compute-browser-host.exe` next to it. Run `.\compute.exe` in PowerShell or put its folder on PATH. On macOS the executables are inside the app bundle under `Contents/MacOS`.
 
-Choose and save an access level under Settings → Permissions first. The server stays off until started. Open Apps to review the detected tools. In Connections, start Compute and copy the MCP address. Open the guide for your assistant to finish setup.
+Choose and save an access level under Settings → Permissions first. Open Apps to review the detected tools. For HTTP clients, start the server in Connections and copy the MCP address.
 
 From a checkout with the CLI on PATH, these commands use a local example that needs no model, browser or desktop input.
 

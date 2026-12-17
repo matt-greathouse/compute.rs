@@ -48,6 +48,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
       - run: cargo build --locked -p compute-cli -p compute-browser-host
+      - run: node tests/plugin.mjs
       - run: node extension/tests/bridge.mjs
       - name: Check desktop input, AT-SPI and recording on a private virtual display
         if: runner.os == 'Linux'

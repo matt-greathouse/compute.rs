@@ -48,6 +48,8 @@ it("shows readiness and restart instructions", () => {
     />,
   );
   expect(html).toContain("Server running");
+  expect(html).toContain("ChatGPT Desktop");
+  expect(html).toContain("even when the HTTP server is off");
   expect(html).toContain("Restart to apply");
 });
 
@@ -161,6 +163,7 @@ it("offers token instructions only for authenticated assistants", () => {
       <Guides url="http://127.0.0.1:2345/mcp" authenticated={authenticated} />,
     );
     expect(html.includes("COMPUTE_MCP_TOKEN")).toBe(authenticated);
+    expect(html).toContain("ChatGPT on the web");
     expect(html).toContain("Secure MCP Tunnel");
     expect(html).toContain("2345/mcp");
   }

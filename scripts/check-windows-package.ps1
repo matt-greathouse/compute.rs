@@ -37,6 +37,10 @@ try {
         throw "Settings timed out during startup"
     }
     if ($desktop.ExitCode -ne 0) { throw "Settings failed to start ($($desktop.ExitCode))" }
+    $registration = Get-Content -Raw -LiteralPath "$env:COMPUTE_HOME/desktop-cli.json" | ConvertFrom-Json
+    if ($registration.path -ne (Resolve-Path ./compute.exe).Path -or $registration.sha256 -ne (Get-FileHash ./compute.exe).Hash) {
+        throw "Settings did not register the packaged CLI for ChatGPT Desktop"
+    }
     if ((.\compute.exe --version) -ne "compute $version") { throw "Unexpected CLI version" }
     New-Item -Force -ItemType Directory -Path $env:COMPUTE_HOME | Out-Null
     $fresh = .\compute.exe --json config show | ConvertFrom-Json

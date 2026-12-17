@@ -5,6 +5,19 @@ use std::time::Duration;
 
 const TOKEN: &str = "server-token";
 
+// Portable installs can move and the sidecar need not be on PATH. Only publish
+// its location in this OS user's Compute profile, never in client settings.
+pub(super) fn register_cli() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let path = cli()?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(&path)?, &mut hash)?;
+    write_json(
+        &home()?.join("desktop-cli.json"),
+        &json!({"path":path, "sha256":format!("{:x}", hash.finalize())}),
+    )
+}
+
 fn configured_token() -> Result<(&'static str, Option<String>)> {
     let overridden = std::env::var_os("COMPUTE_SERVER_TOKEN").is_some();
     let value = credential(TOKEN)?.filter(|v| !v.trim().is_empty());

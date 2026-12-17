@@ -1,0 +1,4 @@
+id = "labels"
+title = "Numbered labels"
+kind = "lua"
+platforms = ["windows", "macos", "linux"]

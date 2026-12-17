@@ -301,6 +301,8 @@ group!(Model {
 
 #[derive(Subcommand)]
 enum Server {
+    /// Serve MCP on stdin/stdout for one local client without opening a port
+    Stdio,
     /// Run the shared HTTP/MCP listener in the foreground
     Start {
         #[arg(long)]
@@ -500,6 +502,10 @@ fn execute(cli: Cli) -> Result<Value> {
             }
         }
         Cmd::Apps(action) => apps(action),
+        Cmd::Server(Server::Stdio) => {
+            server::stdio()?;
+            Ok(Value::Null)
+        }
         Cmd::Server(Server::Status) => Ok(ok(service::status(&home()?)?)),
         Cmd::Server(Server::Stop) => Ok(ok(service::stop(&home()?)?)),
         Cmd::Server(Server::Start { listen }) => {
@@ -701,7 +707,8 @@ fn main() -> ExitCode {
         }
         e.exit()
     });
-    let json = cli.json;
+    // Only JSON-RPC messages may be written to an MCP client's stdout.
+    let json = cli.json && !matches!(cli.command, Cmd::Server(Server::Stdio));
     let r = execute(cli).unwrap_or_else(|e| {
         error(
             e.downcast_ref::<ComputeError>()

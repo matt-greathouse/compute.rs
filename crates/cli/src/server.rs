@@ -290,6 +290,63 @@ fn tool_result(r: Value) -> Result<Value> {
 fn response(status: StatusCode, b: Value) -> Response {
     (status, Json(b)).into_response()
 }
+fn rpc_error(id: &Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+}
+fn rpc_request(bytes: &[u8]) -> Result<Value, Value> {
+    let msg: Value = serde_json::from_slice(bytes)
+        .map_err(|_| rpc_error(&Value::Null, -32700, "parse error"))?;
+    if msg["jsonrpc"] != "2.0"
+        || !msg["method"].is_string()
+        || msg
+            .get("id")
+            .is_some_and(|id| !id.is_string() && !id.is_number())
+    {
+        return Err(rpc_error(&Value::Null, -32600, "invalid request"));
+    }
+    Ok(msg)
+}
+fn rpc_response(id: &Value, result: Result<Value>) -> Value {
+    match result {
+        Ok(value) => json!({"jsonrpc":"2.0","id":id,"result":value}),
+        Err(err) => {
+            let code = if matches!(
+                err.downcast_ref::<ComputeError>(),
+                Some(ComputeError::RpcMethodNotFound)
+            ) {
+                -32601
+            } else {
+                -32602
+            };
+            rpc_error(id, code, &err.to_string())
+        }
+    }
+}
+pub fn stdio() -> Result<()> {
+    use std::io::{self, BufRead, Write};
+
+    // The catalog is shared with HTTP, but this process owns only its pipes.
+    // Never acquire the HTTP service lock, open a socket or read a bearer token.
+    let live = Live::new(
+        Settings::load()?,
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+        None,
+    )?;
+    let mut output = io::stdout().lock();
+    for line in io::stdin().lock().split(b'\n') {
+        let response = match rpc_request(&line?) {
+            Ok(msg) => {
+                let Some(id) = msg.get("id") else { continue };
+                rpc_response(id, live.current().and_then(|server| server.rpc(&msg)))
+            }
+            Err(error) => error,
+        };
+        serde_json::to_writer(&mut output, &response)?;
+        output.write_all(b"\n")?;
+        output.flush()?;
+    }
+    Ok(())
+}
 async fn handler(
     State(live): State<Arc<Live>>,
     h: HeaderMap,
@@ -334,7 +391,13 @@ async fn handler(
     if rpc && m != Method::POST {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    let b: Value = if bytes.is_empty() {
+    let b: Value = if rpc {
+        match rpc_request(&bytes) {
+            Ok(msg) if msg.get("id").is_none() => return StatusCode::ACCEPTED.into_response(),
+            Ok(msg) => msg,
+            Err(error) => return response(StatusCode::BAD_REQUEST, error),
+        }
+    } else if bytes.is_empty() {
         json!({})
     } else {
         match serde_json::from_slice(&bytes) {
@@ -342,24 +405,11 @@ async fn handler(
             Err(_) => {
                 return response(
                     StatusCode::BAD_REQUEST,
-                    if rpc {
-                        json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}})
-                    } else {
-                        error("invalid_input", "expected JSON")
-                    },
+                    error("invalid_input", "expected JSON"),
                 );
             }
         }
     };
-    if rpc && (!b.is_object() || b["jsonrpc"] != "2.0" || !b["method"].is_string()) {
-        return response(
-            StatusCode::BAD_REQUEST,
-            json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid request"}}),
-        );
-    }
-    if rpc && b.get("id").is_none() {
-        return StatusCode::ACCEPTED.into_response();
-    }
     let id = b["id"].clone();
     let outcome = tokio::task::spawn_blocking(move || {
         let server = live.current()?;
@@ -371,22 +421,7 @@ async fn handler(
     })
     .await;
     match outcome {
-        Ok(Ok(value)) if rpc => {
-            Json(json!({"jsonrpc":"2.0","id":id,"result":value})).into_response()
-        }
-        Ok(Err(err)) if rpc => {
-            let message = err.to_string();
-            let code = if matches!(
-                err.downcast_ref::<ComputeError>(),
-                Some(ComputeError::RpcMethodNotFound)
-            ) {
-                -32601
-            } else {
-                -32602
-            };
-            Json(json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}}))
-                .into_response()
-        }
+        Ok(result) if rpc => Json(rpc_response(&id, result)).into_response(),
         Ok(Ok(value)) => {
             let status = if value["error"]["code"] == "permission_denied" {
                 StatusCode::FORBIDDEN
@@ -435,6 +470,14 @@ fn revision() -> Result<Vec<u8>> {
     Ok(std::fs::read(home()?.join("catalog.revision")).unwrap_or_default())
 }
 impl Live {
+    fn new(settings: Settings, addr: SocketAddr, token: Option<String>) -> Result<Self> {
+        let rev = revision()?;
+        let initial = Arc::new(Server::new(settings, addr, token)?);
+        Ok(Self {
+            snapshot: std::sync::Mutex::new((rev, initial.clone())),
+            initial,
+        })
+    }
     fn current(&self) -> Result<Arc<Server>> {
         let mut snapshot = self
             .snapshot
@@ -456,20 +499,15 @@ pub fn serve(addr: Option<SocketAddr>) -> Result<()> {
     s.configured()?;
     let owner = service::Owner::acquire(&home()?)?;
     let addr = addr.unwrap_or(s.listen.parse()?);
-    let rev = revision()?;
     let token = credential("server-token").context("cannot check server token")?;
-    let server = Arc::new(Server::new(s, addr, token)?);
-    let auth = if server.token.is_none() {
+    let live = Arc::new(Live::new(s, addr, token)?);
+    let auth = if live.initial.token.is_none() {
         "none"
     } else if std::env::var_os("COMPUTE_SERVER_TOKEN").is_some() {
         "environment"
     } else {
         "stored"
     };
-    let live = Arc::new(Live {
-        initial: server.clone(),
-        snapshot: std::sync::Mutex::new((rev, server)),
-    });
     let router = Router::new().fallback(handler).with_state(live);
     tokio::runtime::Runtime::new()?.block_on(async move {
         let listener=tokio::net::TcpListener::bind(addr).await?;

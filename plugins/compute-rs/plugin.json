@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "compute-rs",
+  "version": "0.2.1",
+  "description": "Control the local desktop and run enabled compute.rs workflows from ChatGPT Desktop using the permissions saved on this computer.",
+  "repository": "https://github.com/matt-greathouse/compute.rs",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "compute.rs",
+        "shortDescription": "Control your computer",
+        "longDescription": "Use ChatGPT Desktop to work with local apps, paired browsers and Lua workflows. Open the compute.rs desktop app and save your permissions first. Try asking for desktop status in a local chat. The plugin starts compute.rs automatically. Tool results can include screen content in Full Access.",
+        "category": "Productivity",
+        "logo": "./assets/compute.png",
+        "composerIcon": "./assets/compute.png",
+        "defaultPrompt": [
+          "Show me a Compute workflow I can run without controlling my desktop.",
+          "Help me turn my Lua script into a typed Compute app.",
+          "Help me diagnose why an app is missing from my Compute tools."
+        ]
+      }
+    }
+  }
+}

@@ -52,7 +52,7 @@ export function Guides({
           <pre>{claude}</pre>
         </details>
         <details>
-          <summary>ChatGPT</summary>
+          <summary>ChatGPT on the web</summary>
           <p>
             ChatGPT cannot connect directly to localhost. If your workspace
             supports it, configure a Secure MCP Tunnel to the local address. In
@@ -155,6 +155,18 @@ export function Connections({ view }: { view: View }) {
               : "Optional on this computer. Anyone with local access to the server can use its tools.";
   return (
     <>
+      <section className={css.service}>
+        <Row
+          title="ChatGPT Desktop"
+          hint={
+            saved.access === "unconfigured"
+              ? "Choose which apps and sites the compute.rs plugin can control."
+              : "Install the compute.rs plugin in ChatGPT Desktop. In a local chat, ask @compute.rs to check desktop status. The plugin uses your saved permissions even when the HTTP server is off."
+          }
+        >
+          <button onClick={() => navigate("Permissions")}>Permissions</button>
+        </Row>
+      </section>
       <section className={css.service}>
         <Row
           title={"Server " + status}

@@ -2,6 +2,16 @@
 
 Choose an access level under Settings → Permissions and save it. This step is required on upgrades too. Review installed tools in Apps before starting the server.
 
+## ChatGPT Desktop
+
+Open compute.rs once and save your permissions. Install the compute.rs plugin in [ChatGPT Desktop](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt). In a local thread ask **@compute.rs check desktop status without taking a screenshot**. Use only trusted plugins and apps. The plugin can invoke enabled tools under your saved permissions. Full Access can expose screen contents and allow native input.
+
+This checkout includes a [local plugin marketplace](https://developers.openai.com/plugins/build/plugins). For development, open the checkout in the desktop client, restart the client and select **compute.rs** in the Plugins directory. You can also register the marketplace from the checkout with `codex plugin marketplace add .` before restarting. Install one copy of the plugin. The local plugin needs a host that can launch `node`.
+
+The desktop app records its sibling CLI's absolute path and SHA-256 in `desktop-cli.json` in the Compute profile. The launcher checks this record and starts `compute server stdio` for the local client. It uses the same app catalog and access checks as HTTP. No port, token, network access or PATH change for the CLI is needed. If you move or update compute.rs, reopen the desktop app to refresh the record. Check that both apps use the same profile if you set `COMPUTE_HOME`.
+
+The HTTP server's Stop button has no effect on local plugin sessions. Disable the plugin in the client to disconnect it. End active tasks separately. After changing permissions or apps, refresh the tool list or open a new local chat. Web and mobile cannot launch this plugin.
+
 ## One connection
 
 ```sh
@@ -13,7 +23,7 @@ compute server start
 
 The final command runs in the foreground. From a second terminal use `compute server status` and `compute server stop`. The tray controls the same server. Quitting Settings leaves it running. There is one listener per Compute data directory. The private desktop daemon remains separate.
 
-Connect MCP clients to `http://127.0.0.1:8787/mcp` by default. Open **Connections** to start or stop the server. Copy the displayed MCP address, which follows the running port even when started with `--listen`. Expand a client guide for [Codex](https://developers.openai.com/codex/mcp/), [Claude Code](https://code.claude.com/docs/en/mcp) or another Streamable HTTP client. [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) requires a supported tunnel or remote endpoint. Compute does not edit client configuration.
+Connect HTTP MCP clients to `http://127.0.0.1:8787/mcp` by default. Open **Connections** to start or stop the server. Copy the displayed MCP address, which follows the running port even when started with `--listen`. Expand a client guide for [Codex](https://developers.openai.com/codex/mcp/), [Claude Code](https://code.claude.com/docs/en/mcp) or another Streamable HTTP client. [ChatGPT on the web](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) requires a supported tunnel or remote endpoint. Compute does not edit client configuration.
 
 **Advanced connection settings** lets you change the port, generate a token or enable network access. Local authentication is optional. Without a token, other local processes can use your tools. For a token, select Generate token, save, then use Copy token. Keep the clipboard private. To rotate a stored token, stop the server, regenerate, confirm and save. Restart all affected servers and update clients. Stored credentials are shared across v2 data directories for the OS account. An environment override takes precedence.
 

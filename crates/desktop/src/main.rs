@@ -298,14 +298,18 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            let registration = connection::register_cli();
             if std::env::args().any(|a| a == "--smoke-test") {
                 // Exercise plugin, webview, tray and sidecar initialization without opening Settings.
-                cli()?;
+                registration?;
                 Settings::load()?;
                 app.get_webview_window("main")
                     .context("missing Settings window")?;
                 app.handle().exit(0);
             } else {
+                if let Err(error) = registration {
+                    eprintln!("Could not register the local plugin executable: {error}");
+                }
                 Service::monitor(app.handle().clone());
                 if !std::env::args().any(|a| a == "--background")
                     || Settings::load().is_ok_and(|s| s.access == "unconfigured")

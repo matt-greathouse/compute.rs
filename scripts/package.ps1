@@ -23,6 +23,9 @@ try {
     $version = ((cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq "compute-desktop").version
     $dist = Join-Path $root "dist/v$version"
     New-Item -Path $dist,$stage -ItemType Directory -Force | Out-Null
+    $plugin = Join-Path $stage "compute-rs-$([guid]::NewGuid()).zip"
+    [System.IO.Compression.ZipFile]::CreateFromDirectory("$root/plugins/compute-rs", $plugin)
+    Move-Item -LiteralPath $plugin -Destination "$dist/compute-rs.zip" -Force
     $sidecar = Join-Path $stage "compute"
     $extension = if ($IsWindows) { ".exe" } else { "" }
     Copy-Item -LiteralPath (Join-Path $out $bin) -Destination "$sidecar-$target$extension" -Force
