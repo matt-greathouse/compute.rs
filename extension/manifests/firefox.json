@@ -1,0 +1,10 @@
+{
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "browser@compute.rs",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "background": { "scripts": ["background.js"] }
+}

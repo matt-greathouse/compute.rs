@@ -12,13 +12,13 @@ $view = $database.OpenView("SELECT FileName FROM File")
 $view.Execute()
 $names = while ($row = $view.Fetch()) { ($row.StringData(1) -split '\|')[-1] }
 $view.Close()
-foreach ($name in 'compute.exe', 'compute-desktop.exe') {
+foreach ($name in 'compute.exe', 'compute-browser-host.exe', 'compute-desktop.exe') {
     if ($name -notin $names) { throw "MSI missing $name" }
 }
 
 $stage = Join-Path $root ("target/package/check-" + [guid]::NewGuid())
 Expand-Archive -LiteralPath "$dist/compute-windows-x64.zip" -DestinationPath $stage
-foreach ($name in 'compute.exe', 'compute-desktop.exe','docs/migration.md','docs/protocol.md','examples/hello.lua') {
+foreach ($name in 'compute.exe', 'compute-browser-host.exe', 'compute-desktop.exe','docs/migration.md','docs/protocol.md','examples/hello.lua') {
     if (!(Test-Path -LiteralPath "$stage/$name" -PathType Leaf)) { throw "ZIP missing $name" }
 }
 $variables = @{}
@@ -52,7 +52,7 @@ try {
     if ($answer.data.result.greeting -ne "Hello, Ada!") { throw "Portable app execution failed" }
     $lease = .\compute.exe --json session status | ConvertFrom-Json
     if ($lease.data.active -ne $false) { throw "Lease leaked after execution" }
-    Write-Output "MSI and ZIP include both binaries. Settings startup, bundled schema, portable worker, async result and lease release passed."
+    Write-Output "MSI and ZIP include all three binaries. Settings startup, bundled schema, portable worker, async result and lease release passed."
 } finally {
     try {
         if (Test-Path -LiteralPath "$stage/data/daemon.id") { .\compute.exe --json daemon stop }

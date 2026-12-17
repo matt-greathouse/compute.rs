@@ -4,6 +4,7 @@ use url::Url;
 
 pub const BUILTIN_IDS: &[&str] = &[
     "desktop", "chrome", "edge", "brave", "chromium", "firefox", "zen", "discord", "steam",
+    "amazon",
 ];
 pub fn permit(condition: bool, reason: &str) -> Result<()> {
     ensure!(condition, ComputeError::PermissionDenied(reason.to_owned()));
@@ -56,6 +57,7 @@ impl Settings {
             &self.apps,
             &self.browser,
             &self.browser_profile,
+            &self.browser_epoch,
             &self.proxy,
         )
             .hash(&mut h);

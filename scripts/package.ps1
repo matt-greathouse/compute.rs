@@ -14,6 +14,8 @@ try {
     if (!$SkipBuild) {
         pnpm --dir ui install --frozen-lockfile
         pnpm --dir ui build
+        pnpm --dir extension install --frozen-lockfile
+        pnpm --dir extension build
         cargo build --locked --workspace --release --features compute-desktop/custom-protocol
     }
     $out = Join-Path $root "target/release"
@@ -24,11 +26,16 @@ try {
     $sidecar = Join-Path $stage "compute"
     $extension = if ($IsWindows) { ".exe" } else { "" }
     Copy-Item -LiteralPath (Join-Path $out $bin) -Destination "$sidecar-$target$extension" -Force
-    $config = @{version=$version;bundle=@{externalBin=@($sidecar);createUpdaterArtifacts=[bool]$SignUpdates}}
+    $hostSidecar = Join-Path $stage "compute-browser-host"
+    Copy-Item -LiteralPath "$out/compute-browser-host$extension" -Destination "$hostSidecar-$target$extension" -Force
+    foreach ($family in "chromium", "firefox") {
+        Compress-Archive -Path "$root/extension/dist/$family/*" -DestinationPath "$dist/compute-$family.zip" -Force
+    }
+    $config = @{version=$version;bundle=@{externalBin=@($sidecar,$hostSidecar);createUpdaterArtifacts=[bool]$SignUpdates}}
     $cfg = Join-Path $stage "bundle.json"
     $config | ConvertTo-Json -Depth 5 | Set-Content $cfg -Encoding utf8
     if ($IsWindows) {
-        $items = @("$out/compute.exe","$out/compute-desktop.exe","LICENSE","README.md","CHANGELOG.md","CONTRIBUTING.md","docs","examples")
+        $items = @("$out/compute.exe","$out/compute-browser-host.exe","$out/compute-desktop.exe","LICENSE","README.md","CHANGELOG.md","CONTRIBUTING.md","docs","examples")
         Compress-Archive -LiteralPath $items -DestinationPath "$dist/compute-windows-x64.zip" -Force
     }
     Set-Location crates/desktop

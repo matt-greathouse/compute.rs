@@ -42,6 +42,10 @@ Use the UUID returned when starting a job. Read the pending approval ID from the
 
 ## Control the desktop
 
+Native pointer movement follows a curved path that ends at the requested coordinates. Travel time varies with distance. Click pauses, scrolling, key holds and typing intervals vary by default. Use `humanize=false` or `jitter=0` for predictable input. The default `jitter` is 0.22 and the maximum is 0.6. Set `instant=true` to skip pointer travel, or supply `duration_ms` for a fixed travel duration. Focus and permission checks can take additional time.
+
+Lua `compute.type(text)` and the desktop `type_text` tool type one character at a time. Set `hold_ms` to fix the delay between characters or the hold time for a key chord. With Full Access, `paste=true` explicitly uses the clipboard and replaces its contents.
+
 The daemon starts automatically for desktop commands. Check `compute capabilities`, `compute desktop permissions` and `compute desktop status` before input. A typical sequence uses `compute screen snapshot`, `compute target find --query Save` and `compute target resolve --target @e1`. Choose the actual reference from the newest snapshot. Use a focus guard such as `--focus-app NAME` for actions. A reference refers to captured geometry and may become stale after a layout change.
 
 Use `compute --session demo exec -- PROGRAM` to give a child program a single desktop lease. It inherits `COMPUTE_SESSION` and `COMPUTE_TOKEN`. Keep the token private. Separate CLI calls acquire and release short-lived access automatically. For explicit control use `compute --json session acquire --owner example --ttl-ms 60000` and pass the returned token in the environment for renew and release. Inspect status, events and metrics with `compute session status`, `events` and `metrics`. Use `compute metrics` for Prometheus text output.
@@ -52,7 +56,7 @@ Use `compute --session demo exec -- PROGRAM` to give a child program a single de
 [{"method":"ping"},{"id":"desktop","method":"desktop.status"}]
 ```
 
-Browser inspection uses a separate Chromium profile and requests read-only evaluation. Use it for DOM information and target rectangles only. Route input through the native keyboard and pointer APIs. Firefox and Zen provide basic native controls. Verified website workflows require managed Chromium. Give file arguments to the daemon as absolute paths because the daemon may have started in a different working directory.
+Use [structured browser inspection](browser.md) for page information and target rectangles. Input goes through the native keyboard and pointer APIs. Give file arguments to the daemon as absolute paths because the daemon may have started in a different working directory.
 
 ## HTTP and MCP
 

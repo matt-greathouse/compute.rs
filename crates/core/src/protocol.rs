@@ -118,6 +118,7 @@ params! { Screen {
     observe: bool
 } }
 params! { Pointer {
+    browser_target: BrowserTarget,
     hover_safe: bool,
     target: Target,
     rect: Bounds,
@@ -165,6 +166,9 @@ params! { Pointer {
     observe: bool
 } }
 params! { Keyboard {
+    humanize: bool,
+    jitter: f64,
+    browser_target: BrowserTarget,
     keys: Chord,
     text: String,
     paste: bool,
@@ -202,7 +206,17 @@ params! { Image {
     out_dir: String,
     output_dir: String
 } }
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserTarget {
+    pub target_id: String,
+    pub document: String,
+    pub selector: Option<String>,
+}
 params! { Integration {
+    fields: std::collections::BTreeMap<String, String>,
+    op: String,
+    selector: String,
     app: String,
     action: String,
     query: String,
@@ -210,6 +224,9 @@ params! { Integration {
     target_id: String
 } }
 params! { Browser {
+    fields: std::collections::BTreeMap<String, String>,
+    op: String,
+    selector: String,
     url: String,
     script: String,
     browser: String,

@@ -158,6 +158,20 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
             "org.a11y.atspi.Accessible",
         )?;
         let role: String = acc.call("GetRoleName", &()).unwrap_or_default();
+        if p["documents_only"] == true
+            && !matches!(role.as_str(), "document frame" | "document web")
+        {
+            if depth < p["max_depth"].as_u64().unwrap_or(24) {
+                queue.extend(
+                    children(&bus, &node)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .take(limit as usize)
+                        .map(|child| (child, depth + 1)),
+                );
+            }
+            continue;
+        }
         let name: String = acc.get_property("Name").unwrap_or_default();
         let state: Vec<u32> = acc.call("GetState", &()).unwrap_or_default();
         let bits = state.first().copied().unwrap_or_default();
@@ -174,7 +188,7 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
         if p["interactive_only"] != true || bits & (1 << 11) != 0 {
             out.push(json!({"name":name,"role":role,"bounds":bounds,"source":"atspi","pid":pid,"focused":bits&(1<<12)!=0,"accepts_text_input":bits&(1<<7)!=0}));
         }
-        if depth < p["max_depth"].as_u64().unwrap_or(8).min(32) {
+        if p["documents_only"] != true && depth < p["max_depth"].as_u64().unwrap_or(8).min(32) {
             queue.extend(
                 children(&bus, &node)
                     .unwrap_or_default()

@@ -15,13 +15,19 @@ pub fn worker(work: &Path) -> Result<()> {
                 compute_platform::catalog::reserved(id) && app.available,
                 "Integration is unavailable",
             )?;
-            info = json!({"id":app.id,"title":app.title,"capabilities":app.capabilities,"pointer":cfg!(windows),"web":app.capabilities.iter().any(|v|v=="open_website")});
+            info = json!({"id":app.id,"title":app.title,"capabilities":app.capabilities,"pointer":app.capabilities.iter().any(|v|v=="click"),"web":app.capabilities.iter().any(|v|v=="open_website")});
             if id == "desktop" {
                 if cfg.full() {
                     DESKTOP.into()
                 } else {
                     include_str!("../../../apps/limited.lua").into()
                 }
+            } else if id == "amazon" {
+                info["browser"] = json!(cfg.browser);
+                if cfg.full() {
+                    info["back_keys"] = json!(compute_platform::BROWSER_BACK);
+                }
+                include_str!("../../../apps/amazon.lua").into()
             } else {
                 include_str!("../../../apps/integration.lua").into()
             }

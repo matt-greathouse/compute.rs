@@ -8,8 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 mod access;
+mod bridge;
 mod browser;
 pub mod daemon;
+pub mod registration;
 mod scheduler;
 mod targets;
 use compute_core::protocol::{Command, METHODS};
@@ -211,7 +213,7 @@ impl Engine {
                     }
                     if m == "keyboard.type" {
                         self.check_running(r)?;
-                        native::execute("mouse.click", &p)?;
+                        browser::input(&cfg, &self.root, "mouse.click", &p)?;
                     }
                 }
 
@@ -225,7 +227,14 @@ impl Engine {
                     }
                 }
                 self.check_running(r)?;
-                let mut info = native::execute(m, &p)?;
+                let mut info = if m.starts_with("keyboard.")
+                    || m.starts_with("mouse.")
+                    || m == "clipboard.paste"
+                {
+                    browser::input(&cfg, &self.root, m, &p)?
+                } else {
+                    native::execute(m, &p)?
+                };
                 if m == "screen.capture" {
                     info["capture_bounds"] = info["bounds"].clone();
                 }

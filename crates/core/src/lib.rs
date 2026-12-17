@@ -1,4 +1,5 @@
 mod access;
+pub mod browser;
 mod errors;
 pub mod service;
 pub use access::*;
@@ -104,6 +105,9 @@ pub struct Settings {
     pub providers: BTreeMap<String, Provider>,
     pub browser: String,
     pub browser_profile: String,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub browser_epoch: String,
     pub proxy: String,
     pub listen: String,
     pub origins: Vec<String>,
@@ -154,6 +158,7 @@ impl Default for Settings {
             )]),
             browser: "chrome".into(),
             browser_profile: "default".into(),
+            browser_epoch: String::new(),
             proxy: String::new(),
             listen: "127.0.0.1:8787".into(),
             origins: vec![],
@@ -174,10 +179,15 @@ impl Settings {
     }
     pub fn at(root: &Path) -> Result<Self> {
         let p = root.join("config.toml");
-        if !p.try_exists()? {
-            return Ok(Self::default());
+        let mut s: Self = if p.try_exists()? {
+            toml::from_str(&fs::read_to_string(p)?)?
+        } else {
+            Self::default()
+        };
+        let links = root.join("browser-links.json");
+        if links.try_exists()? {
+            s.browser_epoch = field(&read_json(&links)?, "epoch")?.to_string();
         }
-        let mut s: Self = toml::from_str(&fs::read_to_string(p)?)?;
         if s.apps
             .get("desktop")
             .is_some_and(|v| v == "builtin:desktop")
@@ -192,6 +202,9 @@ impl Settings {
                 while s.apps.contains_key(&name) {
                     name = format!("local_{id}_{suffix}");
                     suffix += 1;
+                }
+                if !s.enabled(id) && s.enabled(&name) {
+                    s.disabled_apps.push(name.clone());
                 }
                 s.apps.insert(name, script);
             }

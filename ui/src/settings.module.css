@@ -185,9 +185,13 @@ h2 {
   margin-bottom: 11px;
 }
 .panel {
+  --panel-padding: 20px;
   border: 1px solid var(--edge);
   border-radius: 15px;
-  padding: 0 20px;
+  padding-inline: var(--panel-padding);
+}
+.panel:has(> button.item) {
+  padding-inline: 0;
 }
 .row {
   display: flex;
@@ -612,8 +616,29 @@ button.item {
 .guides details + details {
   border-top: 1px solid var(--edge);
 }
-button.item:hover:not(:disabled) {
-  background: var(--hover);
+.panel > button.item {
+  padding-inline: var(--panel-padding);
+  outline-offset: -4px;
+}
+.panel > button.item:first-child {
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+}
+.panel > button.item:last-child {
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+}
+.panel > button.item + button.item {
+  position: relative;
+  border-top-color: transparent;
+}
+.panel > button.item + button.item::before {
+  content: "";
+  position: absolute;
+  inset: -1px var(--panel-padding) auto;
+  border-top: 1px solid var(--edge);
+}
+.modal button.item:hover:not(:disabled) {
   box-shadow:
     -9px 0 var(--hover),
     9px 0 var(--hover);
@@ -779,7 +804,9 @@ details[open] > summary {
   .state {
     font-size: 12px;
   }
-  .panel,
+  .panel {
+    --panel-padding: 14px;
+  }
   .service,
   .guides,
   .disclosure {

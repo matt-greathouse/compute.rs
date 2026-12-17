@@ -1,0 +1,5 @@
+{
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwR/U0pBuqXMvnWy4jImT/iDvbtgyqY/WUGVWpyeWNTJRgp4jVqpXGEKaf35/Gy5lNP70pXKBheYpUYWQdH/UQZnVtO06iPrbPvrFcYkT7TX41JrtOpr8ntFfPKukvklx5caeeMi+63HJzvphrZmIkiRY79DdkNcKhAuHWXn9u9Img2o+cZv1cLZnkf0D4llvEkPs4+pQ2LJFkaT6ckqcs7cuFP1EgYL9fgzzOwT7FgW6CCYLhmFAw8VLDKeI2ynNLiCTwAkRYHb8G9y0+rW28FPioTvG+yHo61dq2esfHq2VTy55G4xEk2cZ8cxQFI6iJdsO6L+MPdUonCGHKqH5LQIDAQAB",
+  "background": { "service_worker": "background.js" },
+  "incognito": "not_allowed"
+}

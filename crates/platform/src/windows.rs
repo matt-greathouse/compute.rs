@@ -169,6 +169,39 @@ fn describe(e: &UIElement) -> Value {
 pub fn focused() -> Result<Value> {
     Ok(describe(&UIAutomation::new()?.get_focused_element()?))
 }
+// Zen exposes the floating address field as a Gecko combo box named
+// "Search...". Verify its browser toolbar ancestry instead of that label.
+pub fn zen_address_focused() -> Result<bool> {
+    use uiautomation::types::ControlType;
+    let api = UIAutomation::new()?;
+    let mut element = api.get_focused_element()?;
+    if element.get_automation_id()? != "urlbar-input"
+        || element.get_framework_id()? != "Gecko"
+        || !matches!(
+            element.get_control_type()?,
+            ControlType::ComboBox | ControlType::Edit
+        )
+    {
+        return Ok(false);
+    }
+    let tree = api.get_control_view_walker()?;
+    let hwnd = unsafe { GetForegroundWindow() };
+    ensure!(!hwnd.is_null(), "No foreground window");
+    let root = api.element_from_handle((hwnd as isize).into())?;
+    let mut toolbar = false;
+    for _ in 0..16 {
+        element = tree.get_parent(&element)?;
+        if api.compare_elements(&element, &root)? {
+            return Ok(toolbar);
+        }
+        match element.get_control_type()? {
+            ControlType::Document => return Ok(false),
+            ControlType::ToolBar if element.get_automation_id()? == "nav-bar" => toolbar = true,
+            _ => {}
+        }
+    }
+    Ok(false)
+}
 pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
     fn walk(
         tree: &UITreeWalker,
@@ -176,13 +209,24 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
         depth: u64,
         budget: &mut u64,
         interactive: bool,
+        documents: bool,
         out: &mut Vec<Value>,
     ) {
         if *budget == 0 {
             return;
         }
         *budget -= 1;
-        if !e.is_offscreen().unwrap_or(false)
+        if documents
+            && e.get_control_type()
+                .is_ok_and(|role| role == uiautomation::types::ControlType::Document)
+        {
+            if !e.is_offscreen().unwrap_or(true) {
+                out.push(describe(e))
+            }
+            return;
+        }
+        if !documents
+            && !e.is_offscreen().unwrap_or(false)
             && (!interactive || e.is_keyboard_focusable().unwrap_or(false))
         {
             out.push(describe(e))
@@ -192,7 +236,7 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
         }
         let mut child = tree.get_first_child(e);
         while let Ok(node) = child {
-            walk(tree, &node, depth - 1, budget, interactive, out);
+            walk(tree, &node, depth - 1, budget, interactive, documents, out);
             if *budget == 0 {
                 break;
             }
@@ -211,6 +255,7 @@ pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
         p["max_depth"].as_u64().unwrap_or(8).min(32),
         &mut budget,
         p["interactive_only"] == true,
+        p["documents_only"] == true,
         &mut out,
     );
     Ok(out)

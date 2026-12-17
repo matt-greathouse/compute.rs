@@ -13,6 +13,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 
+mod browser;
 mod connection;
 mod icons;
 mod service;
@@ -78,7 +79,8 @@ fn save(
 ) -> Result<(), String> {
     let inner = || -> Result<()> {
         draft.validate()?;
-        let current = Settings::load()?;
+        let mut current = Settings::load()?;
+        current.browser_epoch.clear();
         ensure!(
             current == previous,
             "Settings changed elsewhere. Reload to review them."
@@ -234,6 +236,7 @@ fn main() {
             catalog,
             inventory,
             save,
+            browser::browser_manager,
             connection::test_server,
             connection::connection,
             connection::copy_token,

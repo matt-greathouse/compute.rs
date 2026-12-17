@@ -269,10 +269,10 @@ export function Access({ view }: { view: View }) {
             <p className={css.note}>
               Only exact HTTPS hostnames are allowed.{" "}
               {browser
-                ? "Sites use a separate " +
+                ? "Sites use the selected " +
                   browser +
-                  " profile without granting general browser access."
-                : "Install or enable a Chromium browser for verified website access."}
+                  " profile. Install the extension in Apps."
+                : "Choose a supported browser in Apps for website access."}
             </p>
           </Panel>
           <p className={css.note}>

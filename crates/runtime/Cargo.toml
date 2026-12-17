@@ -15,8 +15,9 @@ compute-core.workspace = true
 compute-platform.workspace = true
 compute-inference.workspace = true
 image.workspace = true
-tungstenite.workspace = true
-reqwest.workspace = true
+compute-browser-host = { path = "../browser-host" }
+subtle.workspace = true
+url.workspace = true
 interprocess.workspace = true
 tokio.workspace = true
 serde.workspace = true

@@ -11,12 +11,10 @@ function ac.browser.eval(script, opts)
   return ac.request("browser.inspect", merge({ script = script, read_only = true }, opts or {}), { allow_error = true })
 end
 
--- Browser-backed semantic apps share one native managed-browser surface. A cold
--- launch uses Chromium's initial window; reuse creates a dedicated window when
--- no saved surface remains. The target id is persisted between Lua processes, while every
--- reuse is verified against both the native window and document.hasFocus().
--- Navigation and window creation remain native keyboard actions; CDP is used
--- only to inspect and bind the exact page that received those actions.
+-- The extension identifies the exact tab and profile. All input stays native.
+function ac.browser.inspect(op, opts)
+  return ac.request("browser.inspect", merge({op=op}, opts or {}), {allow_error=true})
+end
 ac.browser.managed = {}
 
 local function managed_browser_state_root()
@@ -60,10 +58,7 @@ local function managed_browser_options(opts, extra)
   }
   if opts.browser ~= nil then options.browser = opts.browser end
   if opts.profile ~= nil then options.profile = opts.profile end
-  local host = opts.host or os.getenv("COMPUTE_CHROME_CDP_HOST")
-  local port = opts.port or os.getenv("COMPUTE_CHROME_CDP_PORT")
-  assert(not host or host == "" or host == "localhost" or host == "127.0.0.1", "Use a local browser connection")
-  if port ~= nil and tostring(port) ~= "" then options.port = tonumber(port) end
+  assert(not opts.port and not opts.host, "CDP removed. Pair a browser profile in Apps")
   return merge(options, extra or {})
 end
 
@@ -172,7 +167,7 @@ end
 
 local function managed_target_is_focused(record, opts)
   if type(record) ~= "table" or tostring(record.target_id or "") == "" then return false end
-  local result = ac.browser.eval("document.hasFocus()", managed_browser_options(opts, {
+  local result = ac.browser.inspect("focus", managed_browser_options(opts, {
     target_id = tostring(record.target_id),
     launch = false,
   }))
@@ -181,7 +176,7 @@ end
 
 local function reuse_managed_browser_surface(record, opts)
   if type(record) ~= "table" or tostring(record.window_id or "") == "" then return nil end
-  local exists = ac.browser.eval("location.href", managed_browser_options(opts, {
+  local exists = ac.browser.inspect("url", managed_browser_options(opts, {
     target_id = tostring(record.target_id or ""),
     launch = false,
   }))
@@ -249,7 +244,7 @@ function ac.browser.managed.ensure(opts)
     return { ok = true, data = reused }
   end
 
-  local bootstrap = ac.browser.eval("location.href", managed_browser_options(opts, {
+  local bootstrap = ac.browser.inspect("url", managed_browser_options(opts, {
     target_id = "",
     target_url_prefix = "",
     target_title = "",
@@ -264,7 +259,8 @@ function ac.browser.managed.ensure(opts)
     return { ok = false, code = "browser_pid_unavailable", error = "the managed browser did not report its process id" }
   end
 
-  local activated = ac.request("app.activate", { pid = browser_pid }, { allow_error = true })
+  local activated = bootstrap.data.window_id and ac.request("window.activate", { id = bootstrap.data.window_id }, {allow_error=true})
+    or ac.request("app.activate", { pid = browser_pid }, { allow_error = true })
   if not activated or not activated.ok then
     return { ok = false, code = "browser_focus_failed", error = "could not activate the managed browser process" }
   end
@@ -284,7 +280,7 @@ function ac.browser.managed.ensure(opts)
   end
 
   local expected_prefix = tostring(opts.start_url_prefix or start_url)
-  local focused_existing = ac.browser.eval("location.href", managed_browser_options(opts, {
+  local focused_existing = ac.browser.inspect("url", managed_browser_options(opts, {
     target_id = "",
     target_url_prefix = expected_prefix,
     target_title = "",
@@ -346,7 +342,7 @@ function ac.browser.managed.ensure(opts)
   if not submitted or not submitted.ok then return { ok = false, code = "browser_navigation_failed", error = "could not submit the URL" } end
 
   local selected = managed_wait(function()
-    local result = ac.browser.eval("location.href", managed_browser_options(opts, {
+    local result = ac.browser.inspect("url", managed_browser_options(opts, {
       target_id = "",
       target_url_prefix = "",
       target_title = "",
@@ -396,7 +392,7 @@ function ac.browser.managed.focus(opts)
 end
 
 local function managed_navigation_current_url(target_id, opts)
-  local result = ac.browser.eval("location.href", managed_browser_options(opts, {
+  local result = ac.browser.inspect("url", managed_browser_options(opts, {
     target_id = tostring(target_id or ""),
     target_url_prefix = "",
     target_title = "",

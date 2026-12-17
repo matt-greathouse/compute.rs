@@ -243,10 +243,14 @@ function ac.tools.click_box(spec)
     input = rect_tool_schema({
       button = { type = "string", default = "left", enum = { "left", "right", "middle" } },
       click_count = { type = "integer", default = 1, minimum = 1, maximum = 5 },
+      humanize = { type = "boolean" },
+      jitter = { type = "number", minimum = 0, maximum = 0.6 },
     }),
   }, function(_, args)
     local result, err = ac.desktop.click_rect(ac.rect.normalize(args.rect), pointer_tool_options(spec, store, {
       normalized = args.normalized,
+      humanize = args.humanize,
+      jitter = args.jitter,
       button = args.button or "left",
       click_count = args.click_count or 1,
       rect_click_x_fraction = 0.5,
@@ -270,8 +274,10 @@ function ac.tools.drag_box(spec)
         from_rect = ac.schemas.rect_like(),
         to_rect = ac.schemas.rect_like(),
         button = { type = "string", default = "left", enum = { "left", "right", "middle" } },
-        duration_ms = { type = "integer", default = 0, minimum = 0, maximum = 5000 },
-        steps = { type = "integer", default = 0, minimum = 0, maximum = 120 },
+        duration_ms = { type = "integer", minimum = 0, maximum = 5000 },
+        steps = { type = "integer", minimum = 0, maximum = 120 },
+        humanize = { type = "boolean" },
+        jitter = { type = "number", minimum = 0, maximum = 0.6 },
       },
       required = { "from_rect", "to_rect" },
       additionalProperties = false,
@@ -286,8 +292,10 @@ function ac.tools.drag_box(spec)
       from = from,
       to = to,
       button = args.button or "left",
-      duration_ms = args.duration_ms or 0,
-      steps = args.steps or 0,
+      duration_ms = args.duration_ms,
+      steps = args.steps,
+      humanize = args.humanize,
+      jitter = args.jitter,
     }
     local focus_app = focus_app_name(nil, spec)
     local result = focus_app
@@ -303,6 +311,8 @@ local function scroll_tool(name, spec, fixed_direction)
   local focus_app = focus_app_name(nil, spec)
   local properties = {
     pixels = { type = "integer", default = 600, minimum = 1, maximum = 3000 },
+    humanize = { type = "boolean" },
+    jitter = { type = "number", minimum = 0, maximum = 0.6 },
   }
   local required = nil
   if fixed_direction == nil then
@@ -330,6 +340,7 @@ local function scroll_tool(name, spec, fixed_direction)
       right = { dy = 0, dx = -pixels },
     }
     local params = vectors[direction]
+    params.humanize, params.jitter = args.humanize, args.jitter
     if args.anchor_rect ~= nil then
       local screen_rect, err = ac.desktop.rect_to_screen(store, ac.rect.normalize(args.anchor_rect), nil, {
         coordinate_space = option_value(spec, "coordinate_space", nil, nil),
@@ -368,9 +379,11 @@ function ac.tools.press_key(spec)
     input = {
       keys = { type = "string", required = true },
       hold_ms = { type = "integer", minimum = 1, maximum = 5000 },
+      humanize = { type = "boolean" },
+      jitter = { type = "number", minimum = 0, maximum = 0.6 },
     },
   }, function(_, args)
-    local params = { keys = args.keys, hold_ms = args.hold_ms }
+    local params = { keys = args.keys, hold_ms = args.hold_ms, humanize = args.humanize, jitter = args.jitter }
     local result = focus_app and ac.desktop.step_for_app(focus_app, "keyboard.press", "keyboard.press", params, spec) or response_data(ac.request("keyboard.press", params))
     return action_tool_result(spec, store, result)
   end)
@@ -383,10 +396,14 @@ function ac.tools.type_text(spec)
     description = "Type text into the focused field",
     input = {
       text = { type = "string", required = true },
-      paste = { type = "boolean", default = true },
+      paste = { type = "boolean", default = false },
+      hold_ms = { type = "integer", minimum = 0, maximum = 5000 },
+      humanize = { type = "boolean" },
+      jitter = { type = "number", minimum = 0, maximum = 0.6 },
     },
   }, function(_, args)
-    local params = { text = args.text, paste = args.paste ~= false }
+    local params = { text = args.text, paste = args.paste == true, hold_ms = args.hold_ms,
+      humanize = args.humanize, jitter = args.jitter }
     local result = focus_app and ac.desktop.step_for_app(focus_app, "keyboard.type", "keyboard.type", params, spec) or response_data(ac.request("keyboard.type", params))
     return action_tool_result(spec, store, result)
   end)
@@ -609,7 +626,7 @@ function ac.tools.action_sequence(spec)
       elseif kind == "press_key" and ac.text.present(action.keys) then
         params = { keys = action.keys, hold_ms = action.hold_ms }
       elseif kind == "type_text" and type(action.text) == "string" then
-        params = { text = action.text, paste = action.paste ~= false }
+        params = { text = action.text, paste = action.paste == true }
       else
         return ac.tool_result.invalid("action_sequence action " .. tostring(index) .. " is missing fields for " .. tostring(kind))
       end

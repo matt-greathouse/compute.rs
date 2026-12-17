@@ -1,12 +1,13 @@
 # Architecture
 
-Compute ships two executables. The settings and tray application starts a sibling CLI process to serve registered apps. The CLI also runs as a daemon, supervisor or Lua worker. These roles keep native input serialized and give each script a fresh Lua VM.
+Compute ships three executables. The browser starts a dedicated Native Messaging host for each connected extension. The settings and tray application starts a sibling CLI process to serve registered apps. The CLI also runs as a daemon, supervisor or Lua worker. These roles keep native input serialized and give each script a fresh Lua VM.
 
 | Rust crate | Responsibility |
 | --- | --- |
 | compute-core | Protocol types and schemas, settings, keyring, private paths, SQLite lease and event store |
 | compute-platform | Native desktop adapters, capture, recording, keyboard, pointer and clipboard |
 | compute-inference | Provider requests and image conversion |
+| compute-browser-host | Framed native messaging and local relay to the daemon's private browser socket |
 | compute-runtime | IPC, queues, dispatch, targets, browser inspection and image processing |
 | compute-scripting | Embedded Lua modules, Rust bindings, validation, operations and process supervision |
 | compute-cli | Terminal entry point, HTTP routes, MCP catalog and worker entry points |
@@ -17,6 +18,12 @@ Compute ships two executables. The settings and tray application starts a siblin
 CLI flags and Lua tables are converted into v2 requests. A request carries version, session, method, params and optional lease token, operation ID and deadline. IPC uses newline-delimited JSON with a 32 MiB read limit over a per-user Unix socket or Windows named pipe. A lock protects daemon startup.
 
 The listener admits up to 64 clients. Each batch waits for its steps in order. Health and lease calls use a control queue. Model requests have their own executor. Other work runs on one native thread that retains the clipboard owner and input connection. Queues are bounded. A queued request older than 60 seconds expires. Dispatch checks operation cancellation, deadlines and desktop ownership before doing work. The engine resolves references from the session's most recent snapshot. It checks requested focus and records successful desktop events.
+
+## Browser connections
+
+A browser starts a copy of the native host in the compute.rs data directory. A separate daemon listener handles extension handshakes and correlates inspection replies while the desktop queue serializes input. Local management requests use this listener directly. They are absent from the public command registry. Desktop installs include a private, single-use invitation tied to the browser family, chosen destination and access policy. Only an explicit Connect action submits it. It expires after 15 minutes or a daemon restart. Profiles have independent credentials, and each connection has a fresh tab ID namespace. Pairing changes update the policy identifier. Protect the private `browser-links.json` file and extension-local storage as credentials.
+
+[Browser setup and inspection](browser.md) covers profile selection, installation and the development builds.
 
 ## Workflows
 

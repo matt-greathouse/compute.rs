@@ -8,9 +8,13 @@ This is a pre-release rewrite of [computer.cpp](https://github.com/matt-greathou
 
 Version 0.3 provides one server for desktop, browser and application tools. See [apps and permissions](docs/apps.md), [the command reference](docs/protocol.md) and [changelog](CHANGELOG.md).
 
+Browser controls require a [connected compute.rs extension](docs/browser.md) in each profile.
+
+The built-in [Amazon.com app](docs/apps.md#amazoncom) uses the preferred browser to search products, read reviews, view the cart and add exact variants.
+
 ## Try a local example
 
-On Windows, extract the entire portable archive and run `compute-desktop.exe` to open Settings. Keep `compute.exe` next to it. Run `.\compute.exe` in PowerShell or put its folder on PATH. On macOS the executables are inside the app bundle under `Contents/MacOS`.
+On Windows, extract the entire portable archive and run `compute-desktop.exe` to open Settings. Keep `compute.exe` and `compute-browser-host.exe` next to it. Run `.\compute.exe` in PowerShell or put its folder on PATH. On macOS the executables are inside the app bundle under `Contents/MacOS`.
 
 Choose and save an access level under Settings → Permissions first. The server stays off until started. Open Apps to review the detected tools. In Connections, start Compute and copy the MCP address. Open the guide for your assistant to finish setup.
 
@@ -41,6 +45,8 @@ For the desktop app install Node 24 and pnpm 11. Run these commands from the rep
 ```sh
 pnpm --dir ui install --frozen-lockfile
 pnpm --dir ui build
+pnpm --dir extension install --frozen-lockfile
+pnpm --dir extension build
 cargo build --locked --workspace --features compute-desktop/custom-protocol
 ```
 

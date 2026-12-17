@@ -52,7 +52,67 @@ it("shows readiness and restart instructions", () => {
 });
 
 import { Access } from "./Access";
-import { Apps } from "../pages/Apps";
+import { Apps, Details } from "../pages/Apps";
+import type { Integration } from "../model";
+it("shows the preferred browser and cart permission on the built-in Amazon website", () => {
+  const amazon = {
+    id: "amazon",
+    title: "Amazon.com",
+    kind: "website",
+    installed: true,
+    available: true,
+    enabled: true,
+    hosts: ["www.amazon.com"],
+    capabilities: ["search", "get_reviews"],
+    reason: "",
+    executable: null,
+  } as Integration;
+  const view = {
+    s: {
+      access: "limited",
+      apps: {},
+      disabled_apps: [],
+      executables: {},
+      browser: "zen",
+    },
+    catalog: { apps: { amazon, zen: { title: "Zen" } } },
+  } as unknown as View;
+  const html = renderToStaticMarkup(
+    <Details view={view} app={amazon} select={() => {}} />,
+  );
+  expect(html).toContain("www.amazon.com");
+  expect(html).toContain("Zen");
+  expect(html).toContain("Browser settings");
+  expect(html).toContain("Add to Cart");
+  expect(html).not.toMatch(/Locate|Application file|Change file/);
+});
+import { BrowserConnection, InstallSteps } from "./BrowserConnection";
+it("offers a direct install button without asking for credentials or profile names", () => {
+  for (const [browser, title] of [
+    ["chrome", "Chrome"],
+    ["zen", "Zen"],
+    ["firefox", "Firefox"],
+    ["edge", "Edge"],
+    ["brave", "Brave"],
+    ["chromium", "Chromium"],
+  ]) {
+    const html = renderToStaticMarkup(<BrowserConnection browser={browser} />);
+    expect(html).toContain("Install in " + title);
+    expect(html).toContain("Install separately");
+    expect(html).not.toMatch(/Pair|native host|<input|<select/i);
+  }
+});
+it("shows browser-specific steps only after an install starts", () => {
+  const chrome = renderToStaticMarkup(
+    <InstallSteps browser="chrome" path="folder" />,
+  );
+  const zen = renderToStaticMarkup(
+    <InstallSteps browser="zen" path="folder/manifest.json" />,
+  );
+  expect(chrome).toContain("Load unpacked");
+  expect(zen).toContain("Load Temporary Add-on");
+  expect(zen).toContain("folder/manifest.json");
+});
 it("prompts for setup without preselecting Full Access", () => {
   const s = { access: "unconfigured", allowed_sites: [], allowed_apps: [] };
   const html = renderToStaticMarkup(

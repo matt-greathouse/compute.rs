@@ -149,6 +149,38 @@ pub fn focused() -> Result<Value> {
         json!({"available":true,"name":name,"role":role,"accepts_text_input":matches!(role,"AXTextField"|"AXTextArea"|"AXSearchField")}),
     )
 }
+pub fn document_bounds() -> Result<Vec<Value>> {
+    let text = script(
+        r#"set output to ""
+ tell application "System Events" to tell first application process whose frontmost is true
+  repeat with elem in (entire contents of front window)
+   try
+    if role of elem is "AXWebArea" then
+     set {x1,y1} to position of elem
+     set {w,h} to size of elem
+     set output to output & x1 & tab & y1 & tab & w & tab & h & linefeed
+    end if
+   end try
+  end repeat
+ end tell
+ return output"#,
+        &[],
+    )?;
+    Ok(text
+        .lines()
+        .filter_map(|line| {
+            let values = line
+                .split_whitespace()
+                .map(str::parse::<i32>)
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .ok()?;
+            let [x, y, width, height] = values.as_slice() else {
+                return None;
+            };
+            Some(json!({"x":x,"y":y,"width":width,"height":height}))
+        })
+        .collect())
+}
 pub fn snapshot(p: &Value) -> Result<Vec<Value>> {
     let limit = p["max_nodes"].as_u64().unwrap_or(700).min(5000);
     let text = script(

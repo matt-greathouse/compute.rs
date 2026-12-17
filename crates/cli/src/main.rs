@@ -253,10 +253,47 @@ group!(Image {
     Split => "image.split"
 });
 group!(Integration { Invoke => "integration.invoke" });
-group!(Browser {
-    Open => "browser.open",
-    Inspect => "browser.inspect"
-});
+#[derive(Subcommand)]
+enum Browser {
+    Open(Flags),
+    Inspect(Flags),
+    /// Register the local extension host for this browser family
+    Setup(Flags),
+    #[command(hide = true)]
+    Invite(Flags),
+    /// Unregister this browser's native messaging host
+    Remove(Flags),
+    Status(Flags),
+    Profiles(Flags),
+    /// Approve the code shown in the extension popup
+    Pair(Flags),
+    Unpair(Flags),
+    Select(Flags),
+    /// Start a blank isolated profile for extension setup
+    Launch(Flags),
+}
+impl Browser {
+    fn invoke(self, call: impl Fn(&str, Value) -> Result<Value>) -> Result<Value> {
+        let (action, p) = match self {
+            Self::Open(p) => return call("browser.open", parse(&p.args)?),
+            Self::Inspect(p) => return call("browser.inspect", parse(&p.args)?),
+            Self::Setup(p) => ("setup", p),
+            Self::Invite(p) => ("invite", p),
+            Self::Remove(p) => ("remove", p),
+            Self::Status(p) => ("status", p),
+            Self::Profiles(p) => ("profiles", p),
+            Self::Pair(p) => ("pair", p),
+            Self::Unpair(p) => ("unpair", p),
+            Self::Select(p) => ("select", p),
+            Self::Launch(p) => ("launch", p),
+        };
+        daemon::ensure_started(&std::env::current_exe()?)?;
+        Ok(ok(compute_runtime::registration::local(
+            action,
+            parse(&p.args)?,
+        )?))
+    }
+}
 group!(Model {
     Chat => "model.chat",
     Test => "model.test"
@@ -339,6 +376,10 @@ fn parse(args: &[String]) -> Result<Value> {
                 | "path"
                 | "target"
                 | "query"
+                | "product"
+                | "profile"
+                | "code"
+                | "selector"
                 | "value"
         ) {
             json!(raw)

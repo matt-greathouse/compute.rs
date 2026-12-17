@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>compute.rs</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 14px system-ui;
+    }
+    body {
+      margin: 0;
+      padding: 20px;
+      width: 286px;
+    }
+    header,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    header img {
+      margin-right: 8px;
+    }
+    strong {
+      margin-right: auto;
+      font:
+        700 19px ui-monospace,
+        monospace;
+      letter-spacing: -1px;
+    }
+    #state {
+      font-size: 12px;
+      border-radius: 6px;
+      padding: 4px 8px;
+      background: #8882;
+      text-transform: capitalize;
+    }
+    #state[data-live="true"] {
+      color: light-dark(#00654a, #65e7b8);
+      background: #00bb801c;
+    }
+    section {
+      border-block: 1px solid #8884;
+      padding: 14px 0;
+      margin: 16px 0;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    #detail {
+      font-weight: 600;
+    }
+    #hint {
+      font-size: 13px;
+      opacity: 0.8;
+      margin: 6px 0;
+    }
+    code {
+      display: block;
+      font-size: 20px;
+      letter-spacing: 2px;
+      user-select: all;
+    }
+    button {
+      font: inherit;
+      padding: 8px 14px;
+      border: 1px solid #8885;
+      border-radius: 7px;
+      background: transparent;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #8882;
+    }
+    #connect {
+      background: #23634f;
+      color: white;
+      flex: 1;
+    }
+  </style>
+  <header>
+    <img src="32x32.png" width="24" height="24" alt="" /><strong
+      >compute.rs</strong
+    ><span id="state">Offline</span>
+  </header>
+  <section>
+    <div id="detail"></div>
+    <details id="manual" hidden>
+      <summary>Command-line setup</summary>
+      <code></code>
+    </details>
+    <div id="hint"></div>
+    <div id="site"></div>
+  </section>
+  <footer>
+    <button id="connect">Connect</button><button id="pause" hidden>Pause</button
+    ><button id="disconnect" hidden>Disconnect</button>
+  </footer>
+  <script src="popup.js"></script>
+</html>

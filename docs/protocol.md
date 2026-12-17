@@ -73,7 +73,7 @@ The new `integration.invoke` method maps to `compute integration invoke` and acc
 | `image_info` | `image.info` | `compute image info` |
 | `image_split` | `image.split` | `compute image split` |
 | `open_url` | `browser.open` | `compute browser open` |
-| `browser_eval` | `browser.inspect` | `compute browser inspect` |
+| `browser_eval` | `browser.inspect` | [compute browser inspect --op page](browser.md) |
 | `wait` | `desktop.wait` | `compute desktop wait` |
 | `llm_chat` | `model.chat` | `compute model chat` |
 

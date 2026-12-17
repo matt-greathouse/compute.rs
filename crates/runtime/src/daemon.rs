@@ -76,6 +76,11 @@ pub fn serve() -> Result<()> {
     let result = runtime.block_on(async {
         use interprocess::local_socket::tokio::prelude::*;
         use tokio::sync::{Semaphore, mpsc};
+        #[cfg(unix)]
+        let short = _short_path.as_ref().map(|p| p.path());
+        #[cfg(windows)]
+        let short = None;
+        crate::bridge::listen(&root, short)?;
         let listener = ListenerOptions::new().name(endpoint).create_tokio()?;
         let (shutdown, mut stop) = mpsc::channel(1);
         let capacity = std::sync::Arc::new(Semaphore::new(64));

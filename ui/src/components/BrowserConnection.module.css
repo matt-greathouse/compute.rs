@@ -1,0 +1,47 @@
+.more,
+.steps {
+  border-top: 1px solid var(--edge);
+}
+.more:first-child,
+.steps:first-child {
+  border-top: 0;
+}
+.more summary {
+  padding: 14px 0;
+  cursor: pointer;
+  font-weight: 530;
+}
+.steps {
+  padding: 18px 0;
+  line-height: 1.55;
+  border-bottom: 1px solid var(--edge);
+}
+.steps ol {
+  padding-left: 20px;
+  margin: 12px 0 0;
+}
+.steps li + li,
+.steps p {
+  margin-top: 12px;
+}
+.steps code {
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 0.94em;
+}
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--field);
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-sm);
+  margin-top: 8px;
+}
+.path code {
+  flex: 1 1 200px;
+  min-width: 0;
+}

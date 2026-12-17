@@ -5,25 +5,28 @@ use std::process::Command as Process;
 fn denied(reason: &str) -> anyhow::Error {
     ComputeError::PermissionDenied(reason.to_string()).into()
 }
-fn identity(w: &Value) -> Result<PathBuf> {
+pub(super) fn identity(w: &Value) -> Result<PathBuf> {
     w["pid"]
         .as_u64()
         .and_then(|id| u32::try_from(id).ok())
         .and_then(catalog::process)
         .ok_or_else(|| denied("Cannot verify window owner"))
 }
-fn is_browser(path: &Path, cfg: &Settings) -> bool {
+pub(super) fn is_browser(path: &Path, cfg: &Settings) -> bool {
     let stem = path
         .file_stem()
         .unwrap_or_default()
         .to_string_lossy()
         .to_lowercase();
     [
-        "chrome", "chromium", "edge", "brave", "firefox", "zen", "opera", "safari", "vivaldi",
-        "browser",
+        "chrome", "chromium", "brave", "firefox", "opera", "safari", "vivaldi", "browser",
     ]
     .iter()
     .any(|b| stem.contains(b))
+        || matches!(
+            stem.as_str(),
+            "zen" | "zen-bin" | "edge" | "msedge" | "microsoft edge"
+        )
         || catalog::identify(cfg, path).is_some_and(|id| BROWSERS.contains(&id.as_str()))
 }
 fn verify(cfg: &Settings, w: &Value) -> Result<PathBuf> {
@@ -106,14 +109,25 @@ fn current(cfg: &Settings, path: &Path) -> Result<Value> {
     permit(identity(&w)?.as_path() == path, "Application lost focus.")?;
     Ok(w)
 }
-fn checked_text(cfg: &Settings, path: &Path, text: &str) -> Result<Value> {
+fn checked_text(cfg: &Settings, path: &Path, text: &str, p: &Value, search: bool) -> Result<Value> {
     permit(
         text.len() <= 4096 && !text.chars().any(char::is_control),
         "Use plain text without control characters.",
     )?;
-    for ch in text.chars() {
+    for (i, ch) in text.chars().enumerate() {
+        if i > 0 {
+            sleep(native::typing_delay(p, ch));
+        }
         current(cfg, path)?;
-        native::execute("keyboard.type", &json!({"text":ch.to_string()}))?;
+        if search {
+            permit(native::search_focused(), "Search box lost focus.")?;
+        }
+        browser::input(
+            cfg,
+            &home()?,
+            "keyboard.type",
+            &json!({"text":ch.to_string()}),
+        )?;
     }
     Ok(json!({"performed":"keyboard.type"}))
 }
@@ -130,7 +144,7 @@ pub(super) fn limited(cfg: &Settings, m: &str, p: &Value, root: &Path) -> Result
             if is_browser(&path, cfg) {
                 let suggested = browser::suggestion(cfg, &path, root);
                 permit(suggested.is_some(), "Browser or website access required.")?;
-                w = json!({"suggested_app":suggested});
+                w = json!({"suggested_app":suggested,"pid":w["pid"]});
             } else {
                 verify(cfg, &w)?;
                 w["suggested_app"] =
@@ -157,10 +171,15 @@ pub(super) fn limited(cfg: &Settings, m: &str, p: &Value, root: &Path) -> Result
             verify(cfg, &w)?;
             native::execute("window.activate", &json!({"id":w["id"]}))
         }
-        "browser.open" => browser::limited_open(cfg, p, root),
+        "browser.open" | "browser.inspect" => browser::run(m, p, root),
         "keyboard.type" | "keyboard.press" | "mouse.click" | "mouse.move" | "mouse.scroll" => {
             let w = active()?;
-            let path = verify(cfg, &w)?;
+            let path = identity(&w)?;
+            let browser = is_browser(&path, cfg);
+            if !browser {
+                permit(p["browser_target"].is_null(), "Browser lost focus.")?;
+                verify(cfg, &w)?;
+            }
             permit(
                 p["focus_pid"].is_null() || p["focus_pid"] == w["pid"],
                 "Application lost focus.",
@@ -176,7 +195,27 @@ pub(super) fn limited(cfg: &Settings, m: &str, p: &Value, root: &Path) -> Result
                 "Use direct input on a verified target.",
             )?;
             if m == "keyboard.type" {
-                return checked_text(cfg, &path, p["text"].as_str().context("missing text")?);
+                if browser {
+                    let text = field(p, "text")?;
+                    permit(
+                        text.len() <= 4096 && !text.chars().any(char::is_control),
+                        "Plain text only.",
+                    )?;
+                    return browser::input(
+                        cfg,
+                        root,
+                        m,
+                        &json!({"text":text,"focus_pid":w["pid"],"browser_target":p["browser_target"],
+                            "humanize":p["humanize"],"jitter":p["jitter"],"hold_ms":p["hold_ms"]}),
+                    );
+                }
+                return checked_text(
+                    cfg,
+                    &path,
+                    p["text"].as_str().context("missing text")?,
+                    p,
+                    false,
+                );
             }
             if m == "keyboard.press" {
                 let key = field(p, "keys")?.to_ascii_lowercase();
@@ -195,18 +234,39 @@ pub(super) fn limited(cfg: &Settings, m: &str, p: &Value, root: &Path) -> Result
                             | "home"
                             | "end"
                             | "space"
-                    ),
+                    ) || (browser
+                        && key == "primary+a"
+                        && p["browser_target"]["selector"].is_string()),
                     "Only navigation and editing keys are available in Limited Access.",
                 )?;
                 current(cfg, &path)?;
-                return native::execute(m, &json!({"keys":key}));
+                return browser::input(
+                    cfg,
+                    root,
+                    m,
+                    &json!({"keys":key,"focus_pid":w["pid"],
+                    "browser_target":p["browser_target"],"humanize":p["humanize"],"jitter":p["jitter"],"hold_ms":p["hold_ms"]}),
+                );
             }
             let (x, y) = (native::integer(p, "x")?, native::integer(p, "y")?);
             let w = current(cfg, &path)?;
-            native::verify_point(&w, x, y)?;
-            native::execute(
+            if browser {
+                permit(
+                    p["button"].is_null() || p["button"] == "left",
+                    "Only primary clicks are supported.",
+                )?
+            } else {
+                native::verify_point(&w, x, y)?
+            }
+            browser::input(
+                cfg,
+                root,
                 m,
-                &json!({"x":x,"y":y,"instant":true,"button":p["button"],"dy":p["dy"],"dx":p["dx"],"humanize":false,"duration_ms":0,"click_hold_ms":0}),
+                &json!({"x":x,"y":y,"focus_pid":w["pid"],"browser_target":p["browser_target"],
+                    "instant":p["instant"],"motion":p["motion"],"button":p["button"],"dy":p["dy"],"dx":p["dx"],
+                    "humanize":p["humanize"],"jitter":p["jitter"],"steps":p["steps"],"duration_ms":p["duration_ms"],
+                    "max_gesture_delta":p["max_gesture_delta"],"max_scroll_gesture_delta":p["max_scroll_gesture_delta"],
+                    "pre_click_settle_ms":p["pre_click_settle_ms"],"click_hold_ms":p["click_hold_ms"]}),
             )
         }
         _ => Err(denied(
@@ -218,7 +278,7 @@ pub(super) fn integration(cfg: &Settings, p: &Value, root: &Path) -> Result<Valu
     let id = field(p, "app")?;
     let action = field(p, "action")?;
     permit(
-        catalog::reserved(id) && id != "desktop",
+        catalog::BROWSERS.contains(&id) || catalog::NATIVE.contains(&id),
         "Unknown integration",
     )?;
     let app = catalog::built_in(cfg, id);
@@ -275,7 +335,7 @@ pub(super) fn integration(cfg: &Settings, p: &Value, root: &Path) -> Result<Valu
         "primary+f"
     };
     current(cfg, &path)?;
-    native::execute("keyboard.press", &json!({"keys":key}))?;
+    browser::input(cfg, root, "keyboard.press", &json!({"keys":key}))?;
     let start = Instant::now();
     loop {
         current(cfg, &path)?;
@@ -297,14 +357,11 @@ pub(super) fn integration(cfg: &Settings, p: &Value, root: &Path) -> Result<Valu
     } else {
         query.to_string()
     };
-    for ch in term.chars() {
-        permit(native::search_focused(), "Search box lost focus.")?;
-        checked_text(cfg, &path, &ch.to_string())?;
-    }
+    checked_text(cfg, &path, &term, p, true)?;
     if action == "open_channel" {
         current(cfg, &path)?;
         permit(native::search_focused(), "Quick switcher lost focus.")?;
-        native::execute("keyboard.press", &json!({"keys":"Enter"}))?;
+        browser::input(cfg, root, "keyboard.press", &json!({"keys":"Enter"}))?;
     }
     Ok(json!({"app":id,"requested":action,"query":term}))
 }

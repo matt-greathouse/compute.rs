@@ -72,6 +72,8 @@ commands.click = {
       maximum = 5,
     },
     application = { type = "string" },
+    humanize = { type = "boolean" },
+    jitter = { type = "number", minimum = 0, maximum = 0.6 },
   },
   run = function(ctx, args)
     -- Each invocation has a fresh worker. Get the current display scale before mapping pixels.

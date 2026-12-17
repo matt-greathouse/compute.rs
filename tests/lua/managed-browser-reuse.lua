@@ -30,7 +30,7 @@ ac.request = function(method, params)
     if params.native_window == true then
       native_window_requests = native_window_requests + 1
     end
-    if params.script == "document.hasFocus()" then
+    if params.op == "focus" then
       return browser_data({ value = true })
     end
     if params.target_focused == true then

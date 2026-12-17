@@ -13,6 +13,7 @@ dunce.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
+fastrand.workspace = true
 compute-core.workspace = true
 enigo.workspace = true
 xcap.workspace = true
@@ -27,5 +28,6 @@ windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging","Wi
 [target.'cfg(target_os="linux")'.dependencies]
 enigo = { workspace = true, features = ["libei_smol"] }
 libxdo.workspace = true
+x11rb = "0.13"
 xkeysym.workspace = true
 zbus.workspace = true

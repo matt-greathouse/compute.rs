@@ -8,9 +8,10 @@ local descriptions = {
   search = "Search in the application without submitting a message.",
   open_channel = "Open a channel by name using the Discord quick switcher.",
   open_library_page = "Open the library page for a numeric Steam app ID without launching it.",
-  open_url = "Open a web URL in the managed profile.",
-  new_tab = "Open a blank tab in the managed profile.",
-  list_tabs = "List visible managed tabs and their target IDs.",
+  open_url = "Open a web URL in the selected profile.",
+  new_tab = "Open a blank tab in the selected profile.",
+  list_tabs = "List authorized tabs and their target IDs.",
+  inspect = "Read page, text, elements, rect or records in the paired profile. For records use a container selector and a fields map of names to CSS selectors.",
   activate_tab = "Select a managed tab by target ID in the current window.",
   back = "Go back.",
   forward = "Go forward.",
@@ -22,6 +23,11 @@ for _, action in ipairs(app.capabilities) do
     input.query = c.string()
   elseif action == "open_url" then
     input.url = c.string()
+  elseif action == "inspect" then
+    input.op = c.string()
+    input.selector = c.string({required=false})
+    input.fields = c.object({required=false, additionalProperties={type="string"}})
+    input.target_id = c.string({required=false})
   elseif action == "activate_tab" then
     input.target_id = c.string()
   end

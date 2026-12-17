@@ -82,6 +82,7 @@ macro_rules! fixture {
         }
     };
 }
+fixture!(amazon_workflows, "amazon", "/verified", true);
 fixture!(
     open_url,
     "browser-open-dry-run",
@@ -761,7 +762,10 @@ fn catalog_and_browser_capabilities_are_detected_without_launching() {
         let schema = e.run(&["workflow", "schema", name]);
         let commands = &schema["commands"];
         assert!(commands["launch"].is_object());
-        assert_eq!(commands["list_tabs"].is_object(), name == "chrome");
+        assert_eq!(
+            commands["list_tabs"].is_object(),
+            matches!(name, "chrome" | "zen")
+        );
         assert_eq!(commands["open_channel"].is_object(), name == "discord");
     }
     let dry = e.run(&["workflow", "run", "zen", "new_tab", "--dry-run"]);
@@ -769,6 +773,89 @@ fn catalog_and_browser_capabilities_are_detected_without_launching() {
     assert!(!e.root().join("daemon.id").is_file());
 }
 
+#[test]
+fn amazon_is_a_builtin_website_with_permission_scoped_commands() {
+    let e = Sandbox::new();
+    let cfg = e.root().join("config.toml");
+    let exe = env!("CARGO_BIN_EXE_compute");
+    let setup = |grants: &str| {
+        std::fs::write(
+            &cfg,
+            format!("browser='zen'\n{grants}\n[executables]\nzen='{exe}'"),
+        )
+        .unwrap();
+    };
+    setup("access='limited'\nallowed_sites=['amazon.com']");
+    let app = e.run(&["apps", "info", "amazon"]);
+    assert_eq!(app["kind"], "website");
+    assert_eq!(app["installed"], true);
+    assert_eq!(app["available"], false);
+    assert_eq!(app["hosts"], json!(["www.amazon.com"]));
+    setup("access='limited'\nallowed_sites=['www.amazon.com']");
+    let schema = e.run(&["workflow", "schema", "amazon"]);
+    assert_eq!(schema["commands"].as_object().unwrap().len(), 4);
+    assert!(schema["commands"]["add_to_cart"].is_null());
+    assert_eq!(
+        schema["commands"]["get_reviews"]["input"]["properties"]["limit"]["default"],
+        10
+    );
+    let zen = e.run(&["apps", "info", "zen"]);
+    setup(&format!(
+        "access='limited'\nallowed_sites=['www.amazon.com']\nallowed_apps=['{}']",
+        zen["executable"].as_str().unwrap()
+    ));
+    let schema = e.run(&["workflow", "schema", "amazon"]);
+    assert!(schema["commands"]["add_to_cart"].is_object());
+    for command in [
+        "search",
+        "get_reviews",
+        "get_product",
+        "view_cart",
+        "add_to_cart",
+    ] {
+        let mut args = vec!["workflow", "run", "amazon", command, "--dry-run"];
+        match command {
+            "search" => args.extend(["--query", "coffee dripper"]),
+            "view_cart" => (),
+            "add_to_cart" => args.extend(["--product", "1234567890", "--quantity", "2"]),
+            _ => args.extend(["--product", "B000000001"]),
+        }
+        let response = e.request(&args);
+        assert_eq!(
+            response["error"]["code"], "dry_run",
+            "{command}: {response}"
+        );
+    }
+    assert_eq!(
+        e.request(&[
+            "workflow",
+            "run",
+            "amazon",
+            "add_to_cart",
+            "--dry-run",
+            "--product",
+            "B000000001",
+            "--quantity",
+            "0"
+        ])["error"]["code"],
+        "invalid_input"
+    );
+    setup("access='full'\ndisabled_apps=['zen']");
+    assert_eq!(e.run(&["apps", "info", "amazon"])["available"], false);
+    setup("access='full'\ndisabled_apps=['amazon']");
+    assert_eq!(e.run(&["apps", "info", "amazon"])["available"], false);
+    let manifest = e.root().join("app.toml");
+    std::fs::write(&manifest, "id='amazon'\ntitle='Legacy'\nkind='lua'").unwrap();
+    std::fs::write(e.root().join("main.lua"), "error('no discovery execution')").unwrap();
+    setup(&format!(
+        "access='full'\n[apps]\namazon='{}'",
+        manifest.display()
+    ));
+    let apps = e.run(&["apps", "list"]);
+    assert_eq!(apps["local_amazon"]["title"], "Legacy");
+    assert_eq!(apps["amazon"]["available"], true);
+    assert!(!e.root().join("daemon.id").exists());
+}
 #[test]
 fn site_package_requires_browser_and_exact_domain_but_no_browser_grant() {
     let e = Sandbox::new();

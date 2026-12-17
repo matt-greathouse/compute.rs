@@ -51,13 +51,13 @@ fn definition(id: &str) -> (&'static str, &'static str, &'static str, &'static s
             "Google Chrome",
             r"Google\Chrome\Application\chrome.exe",
             "Google Chrome",
-            "google-chrome google-chrome-stable /opt/google/chrome/chrome",
+            "/opt/google/chrome/chrome google-chrome google-chrome-stable",
         ),
         "edge" => (
             "Microsoft Edge",
             r"Microsoft\Edge\Application\msedge.exe",
             "Microsoft Edge",
-            "microsoft-edge microsoft-edge-stable /opt/microsoft/msedge/msedge",
+            "/opt/microsoft/msedge/msedge microsoft-edge microsoft-edge-stable",
         ),
         "brave" => (
             "Brave",
@@ -111,6 +111,9 @@ pub fn canonical(path: &Path) -> Option<PathBuf> {
     dunce::canonicalize(path).ok()
 }
 pub fn executable(s: &Settings, id: &str) -> Option<PathBuf> {
+    if id == "amazon" {
+        return None;
+    }
     if let Some(path) = s.executables.get(id) {
         return canonical(Path::new(path));
     }
@@ -165,12 +168,44 @@ pub fn executable(s: &Settings, id: &str) -> Option<PathBuf> {
     paths.iter().find_map(|p| canonical(p))
 }
 pub fn browser_for(s: &Settings) -> Option<String> {
-    std::iter::once(s.browser.as_str())
-        .chain(BROWSERS.iter().copied())
-        .find(|id| chromium(id) && s.enabled(id) && executable(s, id).is_some())
-        .map(str::to_string)
+    (s.enabled(&s.browser) && executable(s, &s.browser).is_some()).then(|| s.browser.clone())
 }
 pub fn built_in(s: &Settings, id: &str) -> App {
+    if id == "amazon" {
+        let enabled = s.enabled(id);
+        let browser = browser_for(s);
+        let reason = if !enabled {
+            "Disabled"
+        } else if browser.is_none() {
+            "Choose an installed, enabled browser in Apps"
+        } else if !s.allows_site("https://www.amazon.com/") {
+            "Needs access"
+        } else {
+            ""
+        };
+        let mut commands = vec!["search", "get_product", "get_reviews", "view_cart"];
+        if s.full()
+            || browser
+                .as_deref()
+                .and_then(|b| executable(s, b))
+                .is_some_and(|p| s.allows_path(&p))
+        {
+            commands.push("add_to_cart");
+        }
+        return App {
+            id: id.into(),
+            title: "Amazon.com".into(),
+            kind: "website".into(),
+            installed: true,
+            enabled,
+            available: reason.is_empty(),
+            executable: None,
+            capabilities: commands.into_iter().map(String::from).collect(),
+            reason: reason.into(),
+            hosts: vec!["www.amazon.com".into()],
+            script: "builtin:amazon".into(),
+        };
+    }
     let browser = BROWSERS.contains(&id);
     let desktop = id == "desktop";
     let path = executable(s, id);
@@ -206,14 +241,14 @@ pub fn built_in(s: &Settings, id: &str) -> App {
         ]
     };
     if browser {
-        if s.full() || (chromium(id) && !s.allowed_sites.is_empty()) {
+        if s.full() || !s.allowed_sites.is_empty() {
             commands.push("open_url");
         }
         if s.full() {
             commands.extend(["back", "forward", "reload"]);
         }
-        if chromium(id) && (s.full() || !s.allowed_sites.is_empty()) {
-            commands.extend(["list_tabs", "activate_tab"]);
+        if s.full() || !s.allowed_sites.is_empty() {
+            commands.extend(["list_tabs", "activate_tab", "inspect"]);
         }
     }
     if !s.full() && desktop {
@@ -226,7 +261,8 @@ pub fn built_in(s: &Settings, id: &str) -> App {
                     | "focus_application"
                     | "type_text"
                     | "press_key"
-            ) || (cfg!(windows) && matches!(*v, "click" | "scroll"))
+            ) || ((cfg!(windows) || !s.allowed_sites.is_empty())
+                && matches!(*v, "click" | "scroll"))
         });
     }
     if desktop && s.access == "limited" && !s.allowed_sites.is_empty() && browser_for(s).is_some() {
@@ -282,7 +318,7 @@ fn package(s: &Settings, id: &str, file: &str) -> Result<App> {
     if path.file_name().is_some_and(|v| v == "app.toml") {
         let m: Manifest = toml::from_str(&fs::read_to_string(path)?)?;
         ensure!(
-            m.id == id && valid_name(id) && !m.title.is_empty(),
+            (m.id == id || legacy_alias(id, &m.id)) && valid_name(id) && !m.title.is_empty(),
             "Invalid package identity"
         );
         compatible = m.platforms.is_empty() || m.platforms.iter().any(|v| v == env::consts::OS);
@@ -331,9 +367,22 @@ fn package(s: &Settings, id: &str, file: &str) -> Result<App> {
     app.available = app.reason.is_empty();
     Ok(app)
 }
+// Settings::at assigns these aliases to packages whose name became reserved.
+fn legacy_alias(id: &str, original: &str) -> bool {
+    reserved(original)
+        && id
+            .strip_prefix(&format!("local_{original}"))
+            .is_some_and(|suffix| {
+                suffix.is_empty()
+                    || suffix
+                        .strip_prefix('_')
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .is_some_and(|n| n >= 2)
+            })
+}
 pub fn discover(s: &Settings) -> Catalog {
     let mut apps = Catalog::new();
-    for id in std::iter::once("desktop").chain(BROWSERS.iter().chain(NATIVE).copied()) {
+    for &id in compute_core::BUILTIN_IDS {
         apps.insert(id.into(), built_in(s, id));
     }
     for (id, path) in &s.apps {

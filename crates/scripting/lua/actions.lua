@@ -26,7 +26,7 @@ end
 function ac.mouse_down(button, opts) return ac.request("mouse.down", merge({ button = button or "left" }, opts)) end
 function ac.mouse_up(button, opts) return ac.request("mouse.up", merge({ button = button or "left" }, opts)) end
 function ac.press(keys, opts) return ac.request("keyboard.press", merge({ keys = keys }, opts)) end
-function ac.type(text, opts) return ac.request("keyboard.type", merge({ text = text, paste = true }, opts)) end
+function ac.type(text, opts) return ac.request("keyboard.type", merge({ text = text, paste = false }, opts)) end
 function ac.scroll(dy, dx, opts) return ac.request("mouse.scroll", merge({ dy = dy, dx = dx or 0 }, opts)) end
 function ac.scroll_read(direction, opts)
   local dy = direction == "up" and 360 or -360

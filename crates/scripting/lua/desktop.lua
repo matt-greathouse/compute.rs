@@ -405,6 +405,8 @@ function ac.desktop.click_rect(rect, opts)
   end
   local params = {
     rect = screen_rect,
+    humanize = opts.humanize,
+    jitter = opts.jitter,
     button = option_value(opts, "button", nil, "left"),
     click_count = option_value(opts, "click_count", nil, 1),
     rect_click_x_fraction = option_value(opts, "rect_click_x_fraction", nil, 0.5),
@@ -421,6 +423,8 @@ function ac.desktop.click_rect_and_screenshot(store, rect, opts)
   opts = opts or {}
   local click, err = ac.desktop.click_rect(rect, {
     store = store,
+    humanize = opts.humanize,
+    jitter = opts.jitter,
     normalized = option_value(opts, "normalized", nil, nil),
     coordinate_space = option_value(opts, "coordinate_space", nil, nil),
     require_screenshot = option_value(opts, "require_screenshot", nil, false),
@@ -454,7 +458,10 @@ function ac.desktop.type_and_screenshot(text, store, opts)
   opts = opts or {}
   local typed = response_data(ac.request("keyboard.type", {
     text = ac.value.string(text),
-    paste = option_value(opts, "paste", nil, true) ~= false,
+    paste = option_value(opts, "paste", nil, false) == true,
+    humanize = opts.humanize,
+    jitter = opts.jitter,
+    hold_ms = opts.hold_ms,
   }))
   local screenshot = ac.desktop.capture_required_screenshot(nil, store, opts)
   return ac.tool_result.ok({
@@ -469,6 +476,8 @@ function ac.desktop.press_and_screenshot(keys, store, opts)
   opts = opts or {}
   local pressed = response_data(ac.request("keyboard.press", {
     keys = keys,
+    humanize = opts.humanize,
+    jitter = opts.jitter,
     hold_ms = option_value(opts, "hold_ms", nil, nil),
   }, {
     allow_error = option_value(opts, "allow_error", nil, false) == true,

@@ -4,7 +4,7 @@ use libxdo::XDo;
 
 struct X11(XDo);
 
-pub(super) fn input(method: &str, p: &Value) -> Result<Value> {
+pub(super) fn input(method: &str, p: &Value, guard: &mut InputGuard<'_>) -> Result<Value> {
     thread_local! {
         static DISPLAY: std::cell::RefCell<Option<X11>> = const { std::cell::RefCell::new(None) };
     }
@@ -12,7 +12,7 @@ pub(super) fn input(method: &str, p: &Value) -> Result<Value> {
         if display.is_none() {
             *display = Some(X11(XDo::new(None)?));
         }
-        let result = deliver(display.as_mut().unwrap(), method, p);
+        let result = deliver(display.as_mut().unwrap(), method, p, guard);
         if result.is_err() {
             *display = None;
         }

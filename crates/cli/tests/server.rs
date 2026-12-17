@@ -298,6 +298,11 @@ fn installed_tools_follow_independent_site_and_browser_grants() {
         "chrome.list_tabs",
         "discord.open_channel",
         "steam.open_library_page",
+        "amazon.search",
+        "amazon.get_product",
+        "amazon.get_reviews",
+        "amazon.view_cart",
+        "amazon.add_to_cart",
     ] {
         assert!(full.contains(tool), "{tool}");
     }
@@ -308,6 +313,15 @@ fn installed_tools_follow_independent_site_and_browser_grants() {
     .unwrap();
     let sites = names();
     assert!(sites.contains("desktop.open_website"));
+    assert!(!sites.contains("amazon.search"));
+    compute_core::atomic(
+        &path,
+        format!("access='limited'\nallowed_sites=['www.amazon.com']\n{programs}").as_bytes(),
+    )
+    .unwrap();
+    let read_only = names();
+    assert!(read_only.contains("amazon.view_cart"));
+    assert!(!read_only.contains("amazon.add_to_cart"));
     assert!(!sites.contains("chrome.list_tabs"));
     assert!(!sites.contains("zen.new_tab"));
     let limited = compute_core::Settings::at(root).unwrap();

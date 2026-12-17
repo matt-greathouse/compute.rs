@@ -1,6 +1,10 @@
 local c = require("compute")
 local commands = {}
 local function tool(name, description, input, method)
+  if method:match("^keyboard%.") or method:match("^mouse%.") then
+    input.humanize = { type = "boolean" }
+    input.jitter = { type = "number", minimum = 0, maximum = 0.6 }
+  end
   commands[name] = {
     description = description, input = input,
     run = function(_, args) return c.request(method, args).data end,

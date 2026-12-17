@@ -3,7 +3,12 @@ use compute_core::{field, home, private_dir};
 use enigo::{Axis, Button, Coordinate::Abs, Direction::*, Enigo, Key, Keyboard, Mouse};
 use image::{DynamicImage, imageops::FilterType};
 use serde_json::{Value, json};
-use std::{path::PathBuf, process::Command, thread::sleep, time::Duration};
+use std::{
+    path::PathBuf,
+    process::Command,
+    thread::sleep,
+    time::{Duration, Instant},
+};
 use xcap::{Monitor, Window};
 #[cfg(windows)]
 mod windows;
@@ -21,8 +26,32 @@ mod macos;
 use macos as os;
 pub use os::{permissions, session_state};
 pub mod catalog;
+#[cfg(test)]
+mod input_tests;
+mod motion;
+mod pointer;
+pub use pointer::owner as pointer_owner;
 pub mod recording;
+#[cfg(windows)]
+pub use windows::zen_address_focused;
 
+pub fn search_focused_address() -> Result<bool> {
+    let element = os::focused()?;
+    let name = element["name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    Ok(element["accepts_text_input"] == true
+        && [
+            "address",
+            "search or enter",
+            "search with",
+            "enter url",
+            "search google",
+        ]
+        .iter()
+        .any(|hint| name.contains(hint)))
+}
 pub fn search_focused() -> bool {
     os::focused().is_ok_and(|w| {
         let name = w["name"].as_str().unwrap_or_default().to_lowercase();
@@ -59,6 +88,44 @@ pub fn verify_point(_: &Value, _: i32, _: i32) -> Result<()> {
         false,
         "Pointer target verification is unavailable on this desktop.",
     )
+}
+/// Read only document geometry. Never derive the page origin from a toolbar estimate.
+pub fn document_bounds() -> Result<Vec<Value>> {
+    #[cfg(target_os = "macos")]
+    return os::document_bounds();
+    #[cfg(not(target_os = "macos"))]
+    Ok(
+        os::snapshot(&json!({"max_nodes":1200,"max_depth":24,"documents_only":true}))?
+            .into_iter()
+            .filter(|v| {
+                matches!(
+                    v["role"].as_str(),
+                    Some("Document" | "document web" | "document frame")
+                )
+            })
+            .map(|v| v["bounds"].clone())
+            .collect(),
+    )
+}
+pub fn verify_browser_point(w: &Value, x: i32, y: i32) -> Result<()> {
+    #[cfg(windows)]
+    return verify_point(w, x, y);
+    #[cfg(not(windows))]
+    {
+        let pid = pointer_owner(x, y)?;
+        let bounds = &w["bounds"];
+        let inside = |k: &str, length: &str, v: i32| -> Result<bool> {
+            let origin = integer(bounds, k)?;
+            Ok(v >= origin && v < origin.saturating_add(integer(bounds, length)?))
+        };
+        compute_core::permit(
+            w["pid"] == pid
+                && inside("x", "width", x)?
+                && inside("y", "height", y)?
+                && w["id"] == active()?["id"],
+            "Point is outside the active browser window.",
+        )
+    }
 }
 pub fn windows() -> Result<Vec<Value>> {
     #[cfg(target_os = "linux")]
@@ -158,6 +225,11 @@ pub fn integer(p: &Value, key: &str) -> Result<i32> {
 fn point(p: &Value, x: &str, y: &str) -> Result<(i32, i32)> {
     Ok((integer(p, x)?, integer(p, y)?))
 }
+pub const BROWSER_BACK: &str = if cfg!(target_os = "macos") {
+    "cmd+["
+} else {
+    "alt+left"
+};
 fn key(s: &str) -> Result<Key> {
     use Key::*;
     Ok(match s.trim().to_ascii_lowercase().as_str() {
@@ -208,27 +280,41 @@ fn press(e: &mut impl Keyboard, s: &str, hold: u64) -> Result<()> {
     }
     Ok(())
 }
-fn motion(e: &mut impl Mouse, (x, y): (i32, i32), p: &Value) -> Result<()> {
-    let duration = if p["instant"] == true || p["motion"] == "instant" {
-        0
-    } else {
-        p["duration_ms"].as_u64().unwrap_or(140).min(10000)
-    };
-    if duration > 0
-        && let Ok((a, b)) = e.location()
-    {
-        let steps = p["steps"].as_u64().unwrap_or(14).clamp(1, 200);
-        for i in 1..steps {
-            let t = i as f64 / steps as f64;
-            let t = t * t * (3. - 2. * t);
-            e.move_mouse(
-                a + ((x - a) as f64 * t).round() as i32,
-                b + ((y - b) as f64 * t).round() as i32,
-                Abs,
-            )?;
-            sleep(Duration::from_millis(duration / steps));
+pub fn typing_delay(p: &Value, ch: char) -> Duration {
+    let base = if ch.is_whitespace() { 95 } else { 65 };
+    Duration::from_millis(motion::timing(p, "hold_ms", base, 0).min(10000))
+}
+type InputGuard<'a> = dyn FnMut(Option<(i32, i32)>) -> Result<()> + 'a;
+fn motion(
+    guard: &mut InputGuard<'_>,
+    e: &mut impl Mouse,
+    (x, y): (i32, i32),
+    p: &Value,
+) -> Result<()> {
+    if let Ok(start) = e.location() {
+        let plan = motion::Path::new(start, (x, y), p);
+        let mut previous = start;
+        let began = Instant::now();
+        for i in 1..plan.steps {
+            if plan.duration == 0 {
+                break;
+            }
+            let pos = plan.point(i);
+            if pos == previous || pos == (x, y) {
+                continue;
+            }
+            let interval = plan.duration / plan.steps;
+            let due = Duration::from_millis(
+                plan.duration * (i - 1) / plan.steps + motion::delay(interval, plan.spread),
+            );
+            sleep(due.saturating_sub(began.elapsed()));
+            guard(Some(pos))?;
+            e.move_mouse(pos.0, pos.1, Abs)?;
+            previous = pos;
         }
+        sleep(Duration::from_millis(plan.duration).saturating_sub(began.elapsed()));
     }
+    guard(Some((x, y)))?;
     e.move_mouse(x, y, Abs)?;
     Ok(())
 }
@@ -250,12 +336,17 @@ fn clipboard<T>(op: impl FnOnce(&mut arboard::Clipboard) -> Result<T>) -> Result
         op(cell.as_mut().unwrap())
     })
 }
-fn input(method: &str, p: &Value) -> Result<Value> {
+pub fn checked_input(
+    method: &str,
+    p: &Value,
+    mut check: impl FnMut(Option<(i32, i32)>) -> Result<()>,
+) -> Result<Value> {
+    let guard = &mut check;
     // Enigo opens every compiled backend, including the remote desktop portal
     // on X11. Select one session before opening any input connections.
     #[cfg(target_os = "linux")]
     if !linux::wayland() {
-        return x11::input(method, p);
+        return x11::input(method, p, guard);
     }
     INPUT.with_borrow_mut(|cell| {
         if cell.is_none() {
@@ -274,21 +365,26 @@ fn input(method: &str, p: &Value) -> Result<Value> {
             let connection = connect();
             *cell = Some(connection?);
         }
-        let result = deliver(cell.as_mut().unwrap(), method, p);
+        let result = deliver(cell.as_mut().unwrap(), method, p, guard);
         if result.is_err() {
             *cell = None;
         }
         result
     })
 }
-fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<Value> {
+fn deliver(
+    e: &mut (impl Mouse + Keyboard),
+    method: &str,
+    p: &Value,
+    guard: &mut InputGuard<'_>,
+) -> Result<Value> {
     let b = match p["button"].as_str().unwrap_or("left") {
         "left" => Button::Left,
         "middle" => Button::Middle,
         "right" => Button::Right,
         _ => bail!("invalid button"),
     };
-    let hold = p["hold_ms"].as_u64().unwrap_or(0).min(10000);
+    let hold = motion::timing(p, "hold_ms", 62, 0).min(10000);
     match method {
         "mouse.click" | "mouse.move" => {
             let pos = point(p, "x", "y")?;
@@ -308,12 +404,14 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
                     .unwrap_or(0.48)
                     .clamp(0., 0.99);
                 motion(
+                    guard,
                     e,
                     ((w as f64 * x) as i32, (h as f64 * y) as i32),
-                    &json!({"duration_ms":p["park_duration_ms"]}),
+                    &json!({"duration_ms":p["park_duration_ms"],"humanize":p["humanize"],
+                        "jitter":p["jitter"],"instant":p["instant"],"motion":p["motion"]}),
                 )?;
             }
-            motion(e, pos, p)?;
+            motion(guard, e, pos, p)?;
             if method == "mouse.click" {
                 let n = p["count"]
                     .as_u64()
@@ -321,25 +419,36 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
                     .unwrap_or(1);
                 ensure!((1..=10).contains(&n), "invalid click count");
                 sleep(Duration::from_millis(
-                    p["pre_click_settle_ms"].as_u64().unwrap_or(0).min(2000),
+                    motion::timing(p, "pre_click_settle_ms", 70, 0).min(2000),
                 ));
-                for _ in 0..n {
+                for i in 0..n {
+                    if i > 0 && motion::jitter(p) > 0. {
+                        sleep(Duration::from_millis(motion::delay(90, motion::jitter(p))));
+                    }
+                    guard(Some(e.location()?))?;
                     e.button(b, Press)?;
                     sleep(Duration::from_millis(
-                        p["click_hold_ms"].as_u64().unwrap_or(30).min(5000),
+                        motion::timing(p, "click_hold_ms", 83, 30).min(5000),
                     ));
                     e.button(b, Release)?;
                 }
             }
         }
-        "mouse.down" => e.button(b, Press)?,
-        "mouse.up" => e.button(b, Release)?,
+        "mouse.down" => {
+            guard(Some(e.location()?))?;
+            e.button(b, Press)?
+        }
+        "mouse.up" => {
+            guard(Some(e.location()?))?;
+            e.button(b, Release)?
+        }
         "mouse.drag" => {
             let from = point(p, "from_x", "from_y")?;
             let to = point(p, "to_x", "to_y")?;
-            motion(e, from, p)?;
+            motion(guard, e, from, p)?;
+            guard(Some(e.location()?))?;
             e.button(b, Press)?;
-            let r = motion(e, to, p);
+            let r = motion(guard, e, to, p);
             e.button(b, Release)?;
             r?;
         }
@@ -352,23 +461,30 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
             } else {
                 field(p, "keys")?.to_string()
             };
+            guard(None)?;
             press(e, &keys, hold)?;
         }
         "keyboard.type" if p["paste"] != true => {
             let text = p["text"].as_str().context("missing text")?;
-            if hold == 0 {
+            guard(None)?;
+            if text.chars().count() <= 1 && p["hold_ms"].is_null() {
                 e.text(text)?
             } else {
-                for c in text.chars() {
+                for (i, c) in text.chars().enumerate() {
+                    if i > 0 {
+                        sleep(typing_delay(p, c));
+                    }
+                    guard(None)?;
                     e.text(&c.to_string())?;
-                    sleep(Duration::from_millis(hold))
                 }
             }
         }
         "keyboard.type" | "clipboard.paste" => {
+            guard(None)?;
             if method == "keyboard.type" || p.get("text").is_some() {
                 clipboard(|clip| Ok(clip.set_text(p["text"].as_str().context("missing text")?)?))?;
             }
+            guard(None)?;
             press(
                 e,
                 if cfg!(target_os = "macos") {
@@ -382,7 +498,7 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
         }
         "mouse.scroll" => {
             if p.get("x").is_some() {
-                motion(e, point(p, "x", "y")?, p)?;
+                motion(guard, e, point(p, "x", "y")?, p)?;
             }
             for (key, alias, axis) in [
                 ("dy", "delta_y", Axis::Vertical),
@@ -407,10 +523,16 @@ fn deliver(e: &mut (impl Mouse + Keyboard), method: &str, p: &Value) -> Result<V
                     p["duration_ms"].as_u64().unwrap_or(80).min(10000) / (pauses.max(1) as u64);
                 while left != 0 {
                     let delta = left.clamp(-step, step);
+                    guard(Some(e.location()?))?;
                     e.scroll(delta, axis)?;
                     left -= delta;
                     if left != 0 {
-                        sleep(Duration::from_millis(pause))
+                        let spread = if p["duration_ms"].is_number() {
+                            0.
+                        } else {
+                            motion::jitter(p)
+                        };
+                        sleep(Duration::from_millis(motion::delay(pause, spread)))
                     }
                 }
             }
@@ -483,7 +605,7 @@ pub fn execute(method: &str, p: &Value) -> Result<Value> {
             clipboard(|clip| Ok(clip.set_text(p["text"].as_str().context("missing text")?)?))?;
             Ok(json!({"written":true}))
         }
-        _ => input(method, p),
+        _ => bail!("Input requires a checked delivery path"),
     }
 }
 #[cfg(test)]

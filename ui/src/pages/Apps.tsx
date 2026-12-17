@@ -1,3 +1,4 @@
+import { BrowserConnection } from "../components/BrowserConnection";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -28,24 +29,23 @@ function status(a: Integration) {
   if (a.available) return "Enabled";
   return a.reason === "Needs access" ? "Needs access" : "Unavailable";
 }
-function Details({
+export function Details({
   view,
   app: a,
-  back,
+  select,
 }: {
   view: View;
   app: Integration;
-  back: () => void;
+  select: (id: string) => void;
 }) {
   const { s, catalog, change, navigate, register, remove, executable } = view;
   const custom = Object.hasOwn(s.apps, a.id);
   const path = custom ? s.apps[a.id] : (a.executable ?? s.executables[a.id]);
-  const basic = a.id === "zen" || a.id === "firefox";
+
   const preferred = catalog?.apps[s.browser];
-  const managed = catalog?.apps[catalog.browser ?? ""]?.title;
   return (
     <>
-      <button className={css.back} onClick={back}>
+      <button className={css.back} onClick={() => select("")}>
         <ArrowLeft />
         All apps
       </button>
@@ -56,9 +56,13 @@ function Details({
       </div>
       {a.reason && a.reason !== "Disabled" && a.reason !== "Needs access" && (
         <p className={css.callout}>
-          {a.reason}. Check the selected file or install the required
-          application.
+          {a.reason}.
+          {a.kind !== "website" &&
+            " Check the selected file or install the required application."}
         </p>
+      )}
+      {a.kind === "browser" && !custom && a.installed && (
+        <BrowserConnection key={a.id} browser={a.id} enabled={a.enabled} />
       )}
       <Panel label="Availability">
         <Row
@@ -115,15 +119,6 @@ function Details({
                 </button>
               )}
             </Row>
-            <Row
-              title="Website workflows"
-              hint={
-                (basic ? "This browser supports basic controls only. " : "") +
-                "Verified sites use a separate Chromium profile. Site permissions are independent."
-              }
-            >
-              <span>{managed ?? "No compatible browser"}</span>
-            </Row>
           </>
         )}
       </Panel>
@@ -136,7 +131,24 @@ function Details({
           </div>
         </Panel>
       )}
-      {a.kind !== "desktop" && (
+      {a.kind === "website" && !custom && (
+        <Panel label="Browser connection">
+          <Row
+            title={preferred?.title ?? s.browser}
+            hint="Connect the extension in your preferred browser. Amazon uses the selected profile."
+          >
+            <button onClick={() => select(s.browser)}>Browser settings</button>
+          </Row>
+          {s.access === "limited" &&
+            !a.capabilities.includes("add_to_cart") && (
+              <p className={css.note}>
+                Allow the preferred browser in Permissions to enable Add to
+                Cart.
+              </p>
+            )}
+        </Panel>
+      )}
+      {a.kind !== "desktop" && (a.kind !== "website" || custom) && (
         <Panel label="Installation">
           <Row
             title={custom ? "Lua package or script" : "Application file"}
@@ -164,8 +176,7 @@ export function Apps({ view }: { view: View }) {
     [id, select] = useState(""),
     [adding, open] = useState(false);
   const selected = catalog?.apps[id];
-  if (selected)
-    return <Details view={view} app={selected} back={() => select("")} />;
+  if (selected) return <Details view={view} app={selected} select={select} />;
   const rows = catalog ? visibleApps(catalog, s, term) : [];
   const missing = Object.values(catalog?.apps ?? {}).filter(
     (a) => !a.installed && !Object.hasOwn(s.apps, a.id),
@@ -246,7 +257,11 @@ export function Apps({ view }: { view: View }) {
                 <AppIcon app={a} />
                 <strong>{a.title}</strong>
                 <span className={css.state} data-ready={a.available}>
-                  {status(a)}
+                  {kind === "browser" &&
+                  !Object.hasOwn(s.apps, a.id) &&
+                  a.available
+                    ? "Extension & settings"
+                    : status(a)}
                 </span>
                 <ChevronRight />
               </button>

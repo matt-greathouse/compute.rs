@@ -45,7 +45,7 @@ There is no automatic conversion of settings, secrets, history, browser data, re
 | compute desktop session-state | compute desktop status |
 | compute input click / move / drag / down / up / scroll | compute mouse click / move / drag / down / up / scroll |
 | compute input press / type | compute keyboard press / type |
-| compute browser eval | compute browser inspect |
+| compute browser eval | [compute browser inspect --op page](browser.md) |
 | compute config test | compute model test |
 | compute serve [FILE] or computer.cpp app serve [FILE] | register FILE in Apps, then compute server start |
 
