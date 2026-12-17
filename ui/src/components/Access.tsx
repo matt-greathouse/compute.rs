@@ -142,8 +142,8 @@ export function Access({ view }: { view: View }) {
     <>
       {saved.access === "unconfigured" && (
         <p className={css.callout} role="status">
-          Choose an access level and save it to start using Compute. The server
-          stays off until you start it.
+          Choose an access level and save it to start using compute.rs. The
+          server stays off until you start it.
         </p>
       )}
       <section>
@@ -277,7 +277,7 @@ export function Access({ view }: { view: View }) {
           </Panel>
           <p className={css.note}>
             Full-screen captures, recording and clipboard access are blocked.
-            Compute stops when it cannot verify the target.
+            compute.rs stops when it cannot verify the target.
           </p>
         </>
       )}

@@ -21,7 +21,7 @@ export function Sidebar({ view }: { view: View }) {
     <aside>
       <div className={css.brand}>
         <img src={mark} alt="" />
-        Compute
+        compute.rs
       </div>
       <nav aria-label="Settings">
         {sections.map((title) => {

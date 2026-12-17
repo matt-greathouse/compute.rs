@@ -16,14 +16,14 @@ impl Settings {
     pub fn configured(&self) -> Result<()> {
         permit(
             self.full() || self.access == "limited",
-            "Choose Full Access or Limited Access in local Compute Settings first.",
+            "Choose Full Access or Limited Access in the local compute.rs settings first.",
         )
     }
     pub fn require_full(&self) -> Result<()> {
         self.configured()?;
         permit(
             self.full(),
-            "This action needs Full Access. Compute cannot isolate it to an allowed target.",
+            "This action needs Full Access. compute.rs cannot isolate it to an allowed target.",
         )
     }
     pub fn enabled(&self, id: &str) -> bool {

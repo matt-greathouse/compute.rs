@@ -37,7 +37,7 @@ try {
     & $tauri bundle --ci --features custom-protocol --bundles $format --config $cfg
     Set-Location $root
     if ($IsMacOS) {
-        & ditto -c -k --keepParent "$out/bundle/macos/Compute.app" "$dist/compute-macos-arm64.zip"
+        & ditto -c -k --keepParent "$out/bundle/macos/compute.rs.app" "$dist/compute-macos-arm64.zip"
     }
     Get-ChildItem "$out/bundle" -Recurse -File | Where-Object { $_.LastWriteTime -ge $started -and $_.Name -match '\.(msi|AppImage|app\.tar\.gz)(\.sig)?$' -and $_.FullName -notmatch '[\\/]wix[\\/]' } | Copy-Item -Destination $dist -Force
     Get-ChildItem $dist -File

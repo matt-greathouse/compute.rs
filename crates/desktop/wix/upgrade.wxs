@@ -1,0 +1,15 @@
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Fragment>
+        <!-- Link this search into Tauri's installer without replacing its template. -->
+        <ComponentGroup Id="LegacyInstallDirectory" />
+        <!-- Keep existing launch-at-login paths valid when upgrading from Compute. -->
+        <Property Id="LEGACYINSTALLDIR">
+            <RegistrySearch Id="LegacyInstallDirSearch" Root="HKLM"
+                            Key="Software\mattgreathouse\Compute" Name="InstallDir"
+                            Type="raw" Win64="yes" />
+        </Property>
+        <SetProperty Id="INSTALLDIR" Value="[LEGACYINSTALLDIR]" After="AppSearch">
+            WIX_UPGRADE_DETECTED AND LEGACYINSTALLDIR AND NOT INSTALLDIR
+        </SetProperty>
+    </Fragment>
+</Wix>

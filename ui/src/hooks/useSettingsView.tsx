@@ -160,7 +160,7 @@ export function useSettingsView(info: Info) {
     confirmed = false,
   ): Promise<void> {
     if (external) {
-      warn("Review changes made outside Compute first.");
+      warn("Review changes made outside compute.rs first.");
       return Promise.resolve();
     }
     const network =
@@ -188,7 +188,7 @@ export function useSettingsView(info: Info) {
           ? "Other computers will be able to connect. Protect traffic with TLS. Saving creates a token if needed."
           : "",
         token === "rotate"
-          ? "This replaces the saved token shared by your Compute profiles. Restart other servers and update each client."
+          ? "This replaces the saved token shared by your compute.rs profiles. Restart other servers and update each client."
           : "",
       ]
         .filter(Boolean)
@@ -264,11 +264,11 @@ export function useSettingsView(info: Info) {
   function checkUpdates() {
     return task(async () => {
       const version = await invoke<string>("update", { install: false });
-      if (!version) tell("Compute is up to date");
+      if (!version) tell("compute.rs is up to date");
       else
         ask({
           title: "Install version " + version + "?",
-          hint: "Compute will restart after the signed update is installed.",
+          hint: "compute.rs will restart after the signed update is installed.",
           label: "Install and restart",
           run: () =>
             void task(async () => {

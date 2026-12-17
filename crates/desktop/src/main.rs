@@ -224,6 +224,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_autostart::Builder::new()
+                // Keep the existing login registration key across the product rename.
+                .app_name("Compute")
                 .args(["--background"])
                 .build(),
         )
@@ -241,6 +243,7 @@ fn main() {
             update
         ])
         .setup(|app| {
+            let name = &app.package_info().name;
             let menu = MenuBuilder::new(app)
                 .text("settings", "Settings…")
                 .text("permissions", "Permissions…")
@@ -249,11 +252,11 @@ fn main() {
                 .text("stop", "Stop server")
                 .text("logs", "View server log")
                 .separator()
-                .text("quit", "Quit Compute")
+                .text("quit", format!("Quit {name}"))
                 .build()?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().context("missing icon")?.clone())
-                .tooltip("Compute")
+                .tooltip(name)
                 .menu(&menu)
                 .on_menu_event(|app, event| {
                     let id = event.id().as_ref();
@@ -316,5 +319,5 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("Compute failed to start");
+        .expect("compute.rs failed to start");
 }

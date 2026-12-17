@@ -48,7 +48,7 @@ export function General({ view }: { view: View }) {
         <Recording view={view} />
       </Panel>
       <Panel label="About">
-        <Row title="Compute" hint={"Version " + info.version}>
+        <Row title="compute.rs" hint={"Version " + info.version}>
           {info.updates && (
             <button onClick={checkUpdates}>
               <RefreshCw />

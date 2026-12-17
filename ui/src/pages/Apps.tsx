@@ -195,7 +195,7 @@ export function Apps({ view }: { view: View }) {
               </Dialog.Close>
               <Dialog.Title>Add app</Dialog.Title>
               <Dialog.Description>
-                Compute finds supported apps automatically. You can also
+                compute.rs finds supported apps automatically. You can also
                 register a workflow or locate an app manually.
               </Dialog.Description>
               <button

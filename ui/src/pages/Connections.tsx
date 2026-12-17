@@ -57,14 +57,14 @@ export function Guides({
             ChatGPT cannot connect directly to localhost. If your workspace
             supports it, configure a Secure MCP Tunnel to the local address. In
             Plugins, add a custom MCP server, select Tunnel and review
-            authentication and tools. Keep Compute local. Enabling network
+            authentication and tools. Keep compute.rs local. Enabling network
             access alone will not connect ChatGPT.
           </p>
         </details>
         <details>
           <summary>Other MCP clients</summary>
           <p>
-            Add a Streamable HTTP server named Compute. Paste the MCP address
+            Add a Streamable HTTP server named compute.rs. Paste the MCP address
             above.{" "}
             {authenticated &&
               "Set the Authorization header to Bearer followed by a space and your token."}{" "}
@@ -149,7 +149,7 @@ export function Connections({ view }: { view: View }) {
         : managed
           ? "Managed by COMPUTE_SERVER_TOKEN. Use the value set for the server process."
           : source === "stored"
-            ? "Stored in system credentials. Shared by Compute profiles on this account."
+            ? "Stored in system credentials. Shared by compute.rs profiles on this account."
             : network
               ? "Saving will create a token for network access."
               : "Optional on this computer. Anyone with local access to the server can use its tools.";

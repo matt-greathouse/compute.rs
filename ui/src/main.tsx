@@ -26,7 +26,7 @@ function Root() {
   return info ? (
     <SettingsApp info={info} />
   ) : (
-    <div className={css.loading}>Opening Compute…</div>
+    <div className={css.loading}>Opening compute.rs…</div>
   );
 }
 createRoot(document.getElementById("root")!).render(<Root />);

@@ -11,10 +11,10 @@ import { SaveBar } from "./components/SaveBar";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import css from "./settings.module.css";
 const subtitles: Record<Section, string> = {
-  General: "Personalize how Compute works on your desktop.",
+  General: "Personalize how compute.rs works on your desktop.",
   Apps: "Choose which tools your assistants can use.",
-  Permissions: "Choose what Compute can see and control.",
-  Connections: "Connect an assistant to Compute.",
+  Permissions: "Choose what compute.rs can see and control.",
+  Connections: "Connect an assistant to compute.rs.",
 };
 const pages = { General, Apps, Permissions, Connections };
 export function SettingsApp({ info }: { info: Info }) {
