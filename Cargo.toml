@@ -57,7 +57,7 @@ windows-capture = "2"
 windows-sys = "0.61"
 xcap = "0.8"
 xkeysym = "0.2"
-zbus = "5"
+zbus = "6"
 
 [profile.dev]
 debug = 0
