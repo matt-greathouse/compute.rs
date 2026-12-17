@@ -5,6 +5,7 @@ set -euo pipefail
 [[ "${XAUTHORITY:-}" == */xvfb-run.*/Xauthority ]] || exit 2
 COMPUTE_HOME="$(mktemp -d)"
 export COMPUTE_HOME
+printf "access='full'\n" > "$COMPUTE_HOME/config.toml"
 export COMPUTE_LOG=off GTK_A11Y=atspi GDK_BACKEND=x11 XDG_SESSION_TYPE=x11
 cli="$PWD/target/debug/compute"
 wm=""
@@ -53,7 +54,7 @@ dialog=""
 grep -qx compute "$COMPUTE_HOME/entry.txt"
 
 # Test recording in the virtual display after the editor closes.
-printf 'recording = true\n' > "$COMPUTE_HOME/config.toml"
+printf 'recording = true\n' >> "$COMPUTE_HOME/config.toml"
 "$cli" --json workflow run tests/lua/app-basic.lua slow --delay 2 |
   tee "$COMPUTE_HOME/result.json"
 recording=$(jq -er '.recording.path' "$COMPUTE_HOME/result.json")

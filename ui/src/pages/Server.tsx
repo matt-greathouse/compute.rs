@@ -1,5 +1,5 @@
 import type { View } from "../hooks/useSettingsView";
-import { Plug, Plus, Trash2, Play, Square } from "lucide-react";
+import { Plug, Play, Square } from "lucide-react";
 import { Panel, Row } from "../components/Controls";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -17,8 +17,7 @@ export function Server({ view }: { view: View }) {
     task,
     secret,
     run,
-    add,
-    remove,
+
     tell,
   } = view;
   return (
@@ -27,11 +26,13 @@ export function Server({ view }: { view: View }) {
         <Row
           title={"Server " + status}
           hint={
-            restart
-              ? "Restart to apply saved changes."
-              : dirty
-                ? "Save or discard edits before starting the server."
-                : "HTTP /v2 · MCP /mcp"
+            s.access === "unconfigured"
+              ? "Choose an access level in Permissions first."
+              : restart
+                ? "Restart to apply saved changes."
+                : dirty
+                  ? "Save or discard edits before starting the server."
+                  : "HTTP /v2 · MCP /mcp"
           }
         >
           {running && (
@@ -42,6 +43,7 @@ export function Server({ view }: { view: View }) {
           )}
           <button
             disabled={
+              s.access === "unconfigured" ||
               dirty ||
               status === "starting" ||
               status === "stopping" ||
@@ -78,7 +80,7 @@ export function Server({ view }: { view: View }) {
         </Row>
         <Row
           title="Check configuration"
-          hint="Checks the port and app files without running Lua or saving changes."
+          hint="Check whether the listener can use this port. No changes will be saved."
         >
           <button
             disabled={busy || !!problem}
@@ -99,24 +101,6 @@ export function Server({ view }: { view: View }) {
           >
             <Plug />
             Test server
-          </button>
-        </Row>
-      </Panel>
-      <Panel label="Trusted Lua apps">
-        {Object.entries(s.apps).map(([id, path]) => (
-          <Row title={id} hint={path} key={id}>
-            <button
-              aria-label={"Remove " + id}
-              onClick={() => remove("apps", id)}
-            >
-              <Trash2 />
-            </button>
-          </Row>
-        ))}
-        <Row title="Register an app">
-          <button onClick={() => add("app")}>
-            <Plus />
-            Add app
           </button>
         </Row>
       </Panel>

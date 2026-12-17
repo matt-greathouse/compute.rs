@@ -27,21 +27,20 @@ impl Live {
             .unwrap();
         let home = tempfile::tempdir().unwrap();
         let mut cmd = cli();
-        if multi {
-            std::fs::write(
-                home.path().join("config.toml"),
-                "[apps]\nfirst='tests/lua/app-basic.lua'\nsecond='tests/lua/app-secondary.lua'\n",
-            )
-            .unwrap();
-        }
+        let apps = if multi {
+            "first='tests/lua/app-basic.lua'\nsecond='tests/lua/app-secondary.lua'"
+        } else {
+            "app='tests/lua/app-basic.lua'"
+        };
+        std::fs::write(
+            home.path().join("config.toml"),
+            format!("access='full'\n[apps]\n{apps}\n"),
+        )
+        .unwrap();
         cmd.env("COMPUTE_HOME", home.path())
-            .env("COMPUTE_READY_FILE", home.path().join("server.ready"))
             .env("COMPUTE_SERVER_TOKEN", "test-secret")
             .env("COMPUTE_LOG", "off")
             .args(["server", "start", "--listen", &port.to_string()]);
-        if !multi {
-            cmd.arg("tests/lua/app-basic.lua");
-        }
         let mut server = Self {
             process: cmd.stdin(Stdio::null()).spawn().unwrap(),
             addr: format!("http://{port}"),
@@ -61,7 +60,10 @@ impl Live {
                 .send()
             {
                 assert_eq!(r.status(), 200);
-                assert!(server.home.path().join("server.ready").is_file());
+                assert_eq!(
+                    compute_core::service::status(server.home.path()).unwrap()["status"],
+                    "running"
+                );
                 break;
             }
             assert!(
@@ -204,4 +206,115 @@ fn aggregate_catalog() {
         json!({"name":"second.echo","arguments":{"message":"hi"}}),
     );
     assert_eq!(r["structuredContent"]["message"], "hi");
+}
+
+#[test]
+fn profile_server_is_unique_and_refreshes_access_without_restart() {
+    let mut s = Live::start(false);
+    let local = |args: &[&str]| {
+        let r = cli()
+            .env("COMPUTE_HOME", s.home.path())
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&r.stdout).unwrap()
+    };
+    assert_eq!(local(&["server", "status"])["data"]["pid"], s.process.id());
+    assert_eq!(
+        local(&["server", "start", "--listen", "127.0.0.1:0"])["ok"],
+        false
+    );
+    assert!(s.get("/v2/apps/app").status().is_success());
+    compute_core::atomic(
+        &s.home.path().join("config.toml"),
+        b"access='limited'\ndisabled_apps=['app']\n[apps]\napp='tests/lua/app-basic.lua'",
+    )
+    .unwrap();
+    let tools = s.rpc("tools/list", json!({}));
+    let names = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["name"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"desktop.observe"));
+    assert!(!names.contains(&"app.echo"));
+    assert!(!names.contains(&"desktop.wait_stable"));
+    assert!(!s.get("/v2/apps/app").status().is_success());
+    let disabled = s.rpc(
+        "tools/call",
+        json!({"name":"app.echo","arguments":{"message":"disabled"}}),
+    );
+    assert_eq!(
+        disabled["structuredContent"]["error"]["code"],
+        "permission_denied"
+    );
+    let denied = s
+        .client
+        .post(format!("{}/v2/apps/app/echo", s.addr))
+        .bearer_auth("test-secret")
+        .json(&json!({}))
+        .send()
+        .unwrap();
+    assert_eq!(denied.status(), 403);
+    assert_eq!(local(&["server", "stop"])["data"]["status"], "stopped");
+    assert!(s.process.wait().unwrap().success());
+}
+
+#[test]
+fn installed_tools_follow_independent_site_and_browser_grants() {
+    let s = Live::start(false);
+    let root = s.home.path();
+    let path = root.join("config.toml");
+    let fixture = env!("CARGO_BIN_EXE_compute");
+    let names = || {
+        s.rpc("tools/list", json!({}))["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["name"].as_str().unwrap().to_owned())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let programs = format!(
+        "[executables]\nzen='{fixture}'\nchrome='{fixture}'\nsteam='{fixture}'\ndiscord='{fixture}'"
+    );
+    compute_core::atomic(&path, format!("access='full'\n{programs}").as_bytes()).unwrap();
+    let full = names();
+    for tool in [
+        "desktop.observe",
+        "zen.new_tab",
+        "chrome.list_tabs",
+        "discord.open_channel",
+        "steam.open_library_page",
+    ] {
+        assert!(full.contains(tool), "{tool}");
+    }
+    compute_core::atomic(
+        &path,
+        format!("access='limited'\nallowed_sites=['example.org']\n{programs}").as_bytes(),
+    )
+    .unwrap();
+    let sites = names();
+    assert!(sites.contains("desktop.open_website"));
+    assert!(!sites.contains("chrome.list_tabs"));
+    assert!(!sites.contains("zen.new_tab"));
+    let limited = compute_core::Settings::at(root).unwrap();
+    let detected = compute_platform::catalog::executable(&limited, "zen").unwrap();
+    compute_core::atomic(&path,format!("access='limited'\nallowed_apps=['{}']\ndisabled_apps=['steam','chrome','discord']\n{programs}",detected.display()).as_bytes()).unwrap();
+    let controls = names();
+    assert!(controls.contains("zen.focus"));
+    for tool in [
+        "desktop.open_website",
+        "chrome.list_tabs",
+        "zen.open_url",
+        "discord.search",
+        "steam.launch",
+    ] {
+        assert!(!controls.contains(tool), "{tool}");
+    }
+    assert_eq!(
+        compute_core::service::status(root).unwrap()["pid"],
+        s.process.id()
+    );
 }

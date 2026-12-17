@@ -1,114 +1,86 @@
 use super::*;
+use compute_core::service as shared;
 use std::time::{Duration, Instant};
-
 #[derive(Default)]
-pub(super) struct Service(Mutex<Process>);
+pub(super) struct Service(Mutex<()>);
 
-struct Process {
-    child: Option<Child>,
-    status: &'static str,
+fn status() -> Result<&'static str> {
+    Ok(match shared::status(&home()?)?["status"].as_str() {
+        Some("running") => "running",
+        Some("starting") => "starting",
+        _ => "stopped",
+    })
 }
-impl Default for Process {
-    fn default() -> Self {
-        Self {
-            child: None,
-            status: "stopped",
-        }
-    }
-}
-impl Process {
-    fn set(&mut self, app: &AppHandle, status: &'static str) {
-        self.status = status;
-        let _ = app.emit("server-status", status);
-    }
-
-    fn start(&mut self, app: &AppHandle) -> Result<()> {
-        self.set(app, "starting");
-        let dir = tempfile::tempdir_in(home()?)?;
-        let ready = dir.path().join("ready");
-        let log = std::fs::OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(home()?.join("server.log"))?;
-        let mut cmd = Command::new(cli()?);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        let mut child = cmd
-            .args(["server", "start"])
-            .env("COMPUTE_READY_FILE", &ready)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()?;
-        let start = Instant::now();
-        loop {
-            if let Some(exit) = child.try_wait()? {
-                anyhow::bail!("Server exited during startup ({exit}). Check the server log.")
-            }
-            if ready.is_file() {
-                break;
-            }
-            if start.elapsed() > Duration::from_secs(30) {
-                let _ = child.kill();
-                let _ = child.wait();
-                anyhow::bail!("Server did not become ready. Check the server log.")
-            }
-            std::thread::sleep(Duration::from_millis(40));
-        }
-        let pid = child.id();
-        self.child = Some(child);
-        self.set(app, "running");
-        let app = app.clone();
-        // Only monitor the process owned by this launch, including tray starts.
+impl Service {
+    pub(super) fn monitor(app: AppHandle) {
         std::thread::spawn(move || {
+            let mut last = "checking";
             loop {
-                std::thread::sleep(Duration::from_secs(1));
-                let service = app.state::<Service>();
-                let Ok(mut process) = service.0.lock() else {
-                    break;
-                };
-                let Some(c) = process.child.as_mut().filter(|c| c.id() == pid) else {
-                    break;
-                };
-                if !matches!(c.try_wait(), Ok(None)) {
-                    process.child = None;
-                    process.set(&app, "failed");
-                    let _ = app.emit("notice", "Server exited. Check the server log.");
-                    break;
+                let now = status().unwrap_or("failed");
+                if now != last {
+                    let _ = app.emit("server-status", now);
+                    last = now;
                 }
+                std::thread::sleep(Duration::from_millis(650));
             }
         });
-        Ok(())
     }
-}
-
-impl Service {
     pub(super) fn command(&self, app: &AppHandle, action: &str) -> Result<&'static str> {
-        let mut p = self
+        if action == "status" {
+            return status();
+        }
+        let _guard = self
             .0
             .lock()
-            .map_err(|_| anyhow::anyhow!("server state unavailable"))?;
+            .map_err(|_| anyhow::anyhow!("Service unavailable"))?;
+        let root = home()?;
         if matches!(action, "stop" | "restart") {
-            p.set(app, "stopping");
-            if let Some(child) = p.child.as_mut() {
-                if child.try_wait()?.is_none() {
-                    child.kill()?;
-                }
-                child.wait()?;
+            let _ = app.emit("server-status", "stopping");
+            shared::stop(&root)?;
+            let _ = app.emit("server-status", "stopped");
+        }
+        if matches!(action, "start" | "restart") && status()? == "stopped" {
+            Settings::load()?.configured()?;
+            let log = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(root.join("server.log"))?;
+            let mut cmd = Command::new(cli()?);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
             }
-            p.child = None;
-            p.set(app, "stopped");
+            let mut child = cmd
+                .args(["server", "start"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(log)
+                .spawn()?;
+            let _ = app.emit("server-status", "starting");
+            let start = Instant::now();
+            loop {
+                if let Some(exit) = child.try_wait()? {
+                    let _ = app.emit("server-status", "failed");
+                    anyhow::bail!("Server exited during startup ({exit}). Check the server log.")
+                }
+                if status()? == "running" {
+                    break;
+                }
+                if start.elapsed() > Duration::from_secs(45) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = app.emit("server-status", "failed");
+                    anyhow::bail!("Server did not become ready. Check the server log.")
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
         }
-        if matches!(action, "start" | "restart")
-            && p.child.is_none()
-            && let Err(e) = p.start(app)
-        {
-            p.set(app, "failed");
-            return Err(e);
-        }
-        Ok(p.status)
+        let state = status()?;
+        let _ = app.emit("server-status", state);
+        Ok(state)
     }
 }

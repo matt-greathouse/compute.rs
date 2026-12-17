@@ -20,8 +20,46 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos as os;
 pub use os::{permissions, session_state};
+pub mod catalog;
 pub mod recording;
 
+pub fn search_focused() -> bool {
+    os::focused().is_ok_and(|w| {
+        let name = w["name"].as_str().unwrap_or_default().to_lowercase();
+        w["accepts_text_input"] == true
+            && [
+                "search",
+                "quick switcher",
+                "where would you like to go",
+                "find or start",
+            ]
+            .iter()
+            .any(|label| name.contains(label))
+    })
+}
+#[cfg(windows)]
+pub fn verify_point(w: &Value, x: i32, y: i32) -> Result<()> {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow, WindowFromPoint},
+    };
+    unsafe {
+        let root = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+        compute_core::permit(
+            !root.is_null()
+                && root == GetForegroundWindow()
+                && w["id"].as_str().and_then(|v| v.parse::<usize>().ok()) == Some(root as usize),
+            "Pointer is outside the verified foreground window.",
+        )
+    }
+}
+#[cfg(not(windows))]
+pub fn verify_point(_: &Value, _: i32, _: i32) -> Result<()> {
+    compute_core::permit(
+        false,
+        "Pointer target verification is unavailable on this desktop.",
+    )
+}
 pub fn windows() -> Result<Vec<Value>> {
     #[cfg(target_os = "linux")]
     if linux::wayland() {

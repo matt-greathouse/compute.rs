@@ -1,11 +1,20 @@
-# Moving to Compute 0.2
+# Upgrading to Compute 0.3
 
-## Start fresh
+## From 0.2
+
+1. Stop the old server and daemon, then quit Settings. Keep the existing v2 data directory, providers, credentials and profiles.
+2. Open the new Settings → Permissions. Choose Limited Access or Full Access and save. An absent choice blocks automation and server startup.
+3. Review Apps. The previous built-in desktop entry becomes automatic. Existing custom aliases that collide with built-ins move to `local_NAME`, with a numeric suffix when needed. Review detected executable locations and disable unwanted tools.
+4. Replace `compute server start FILE` with a trusted registration in Apps and `compute server start`. The existing /mcp and /v2 routes remain. Check `compute apps list` and refresh the MCP client's tools. See [Apps and access](apps.md) for permissions and package registration.
+
+## From computer.cpp or 0.1
+
+### Start fresh
 
 1. Stop existing workflows and HTTP services. Use the old executable to run `compute daemon stop` and quit the old tray application. Keep its files if you may need to roll back.
 2. Unset any old COMPUTE_HOME override, or choose a **new empty directory**. An explicit override is used as-is. Otherwise the new directory is the previous default Compute configuration root with a v2 subdirectory. Run `compute config path` to see the exact location.
 3. Review inherited environment variables. COMPUTE_KEY_LOCAL and COMPUTE_SERVER_TOKEN still override the keyring. Clear stale COMPUTE_SESSION and COMPUTE_TOKEN values. Stored credentials now use the compute.rs.v2 service and are shared across v2 homes.
-4. Run `compute config init` once or open Settings. Recreate providers, profiles and trusted app registrations. Enter credentials again, test connections and save. The desktop app registration starts enabled. Remove it if remote clients should have no desktop tools.
+4. Run `compute config init` once or open Settings. Recreate providers, profiles and trusted app registrations. Enter credentials again, test connections and save. The desktop app registration starts enabled. Choose an access level before starting the server.
 5. Run `compute doctor` and check native permissions. Set up recording, browser profiles and startup preferences again as needed. Point HTTP clients at /v2 and refresh MCP tool discovery.
 
 There is no automatic conversion of settings, secrets, history, browser data, recordings or artifacts. To roll back, quit the new service and daemon and return to the previous executable, environment and configuration. Never run two versions against the same desktop concurrently.
@@ -32,7 +41,7 @@ There is no automatic conversion of settings, secrets, history, browser data, re
 | compute input press / type | compute keyboard press / type |
 | compute browser eval | compute browser inspect |
 | compute config test | compute model test |
-| compute serve [FILE] or computer.cpp app serve [FILE] | compute server start [FILE] |
+| compute serve [FILE] or computer.cpp app serve [FILE] | register FILE in Apps, then compute server start |
 
 Place global flags before the command. Place workflow flags before app-specific fields. Use kebab-case flags such as `--focus-pid` and snake_case in JSON. Choose either `--params` or named options. Workflow commands use `--input` for nested JSON. Commands without changed names retain their groups. See [the complete method mapping](protocol.md).
 

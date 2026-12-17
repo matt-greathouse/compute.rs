@@ -216,6 +216,7 @@ function ac.request(method, params, opts)
   local response = ac.batch({ { method = method, params = params or {} } }, { allow_error = true, allow_start = opts.allow_start })
   local result = response.data and response.data.results and response.data.results[1] or response
   if not opts.allow_error and not result.ok then
+    if result.error and result.error.code == "permission_denied" then error(result.error, 2) end
     error("compute " .. tostring(method) .. " failed: " .. tostring((type(result.error)=="table" and result.error.message or result.error) or result.code), 2)
   end
   return result

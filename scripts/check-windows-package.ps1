@@ -38,6 +38,13 @@ try {
     }
     if ($desktop.ExitCode -ne 0) { throw "Settings failed to start ($($desktop.ExitCode))" }
     if ((.\compute.exe --version) -ne "compute $version") { throw "Unexpected CLI version" }
+    New-Item -Force -ItemType Directory -Path $env:COMPUTE_HOME | Out-Null
+    $fresh = .\compute.exe --json config show | ConvertFrom-Json
+    if ($fresh.data.access -ne 'unconfigured') { throw "Fresh profile must require an access choice" }
+    Set-Content -Path "$env:COMPUTE_HOME/config.toml" -Value "access='limited'"
+    $limited = .\compute.exe --json workflow schema desktop | ConvertFrom-Json
+    if (!$limited.data.commands.observe -or $limited.data.commands.wait_stable) { throw "Unexpected Limited Access catalog" }
+    Set-Content -Path "$env:COMPUTE_HOME/config.toml" -Value "access='full'"
     $schema = .\compute.exe --json workflow schema desktop | ConvertFrom-Json
     if (!$schema.data.commands.status -or !$schema.data.commands.click) { throw "Bundled workflow schema failed" }
     $job = .\compute.exe --json workflow run examples/hello.lua greet --async --name Ada | ConvertFrom-Json

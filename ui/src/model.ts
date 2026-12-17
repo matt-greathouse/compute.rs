@@ -8,14 +8,64 @@ export type Info = {
 };
 export const sections = {
   General: "appearance theme light dark system startup login updates version",
+  Apps: "integrations lua steam discord packages installed catalog",
+  Permissions:
+    "desktop accessibility screen capture access privacy allowlist websites",
+  Browsers: "chrome firefox chromium edge brave zen proxy profile",
   Models: "profiles test active temperature timeout parameters generation",
   Providers: "api keys endpoint ai authentication token connections",
-  Browser: "chrome firefox chromium edge brave proxy profile",
-  "Server & Apps": "http mcp origins port token lua registered local",
+  Server: "http mcp origins port token local",
   Recording: "retention screen video storage",
-  Permissions: "desktop accessibility screen capture access privacy",
   Advanced: "config file logs diagnostics folder updates",
 };
+export type Integration = {
+  id: string;
+  title: string;
+  kind: string;
+  enabled: boolean;
+  installed: boolean;
+  available: boolean;
+  executable: string | null;
+  capabilities: string[];
+  reason: string;
+  hosts: string[];
+};
+export type Catalog = {
+  apps: Record<string, Integration>;
+  browser: string | null;
+};
+export function toggleItem(values: string[], key: string, checked: boolean) {
+  return checked
+    ? [...new Set([...values, key])]
+    : values.filter((v) => v !== key);
+}
+export function hostname(raw: string) {
+  const name = raw.trim().toLowerCase();
+  if (
+    !/^[a-z0-9.-]+$/.test(name) ||
+    name.split(".").some((v) => !v || v.startsWith("-") || v.endsWith("-"))
+  )
+    return "";
+  try {
+    const u = new URL("https://" + name);
+    return u.hostname === name && !/^([0-9.]+)$/.test(name) ? name : "";
+  } catch {
+    return "";
+  }
+}
+export function broadens(saved: Settings, next: Settings) {
+  return (
+    (next.access === "full" && saved.access !== "full") ||
+    (next.access === "limited" &&
+      (next.allowed_apps.some((v) => !saved.allowed_apps.includes(v)) ||
+        next.allowed_sites.some((v) => !saved.allowed_sites.includes(v)))) ||
+    saved.disabled_apps.some((v) => !next.disabled_apps.includes(v)) ||
+    Object.entries(next.apps).some(([k, v]) => saved.apps[k] !== v) ||
+    Object.entries(next.executables).some(
+      ([k, v]) => saved.executables[k] !== v,
+    )
+  );
+}
 export type Section = keyof typeof sections;
 export function filter(query: string) {
   return (Object.keys(sections) as Section[]).filter((k) =>

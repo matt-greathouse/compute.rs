@@ -1,5 +1,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum ComputeError {
+    #[error("{0}")]
+    PermissionDenied(String),
     #[error("operation cancelled")]
     Cancelled,
     #[error("request expired")]
@@ -24,6 +26,7 @@ pub enum ComputeError {
 impl ComputeError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::PermissionDenied(_) => "permission_denied",
             Self::Cancelled => "operation_cancelled",
             Self::Expired => "timeout",
             Self::DesktopBusy => "desktop_busy",

@@ -19,6 +19,14 @@ pub fn operation_dir(id: Uuid) -> Result<PathBuf> {
 pub fn operation(id: Uuid, action: &str, opts: &Value) -> Result<Value> {
     let dir = operation_dir(id)?;
     let mut state = read_json(&dir.join("operation.json"))?;
+    let cfg = Settings::load()?;
+    cfg.configured()?;
+    if action != "cancel" && (!cfg.full() || state.get("policy").is_some()) {
+        permit(
+            state["policy"] == cfg.policy_id(),
+            "Operation belongs to another access policy.",
+        )?;
+    }
     if state["status"] == "running"
         && (dir.join("ready").exists()
             || now() - state["started"].as_i64().unwrap_or_default() > 10000)
@@ -26,6 +34,14 @@ pub fn operation(id: Uuid, action: &str, opts: &Value) -> Result<Value> {
         let guard = fs::File::create(dir.join("supervisor.lock"))?;
         if guard.try_lock().is_ok() {
             state = read_json(&dir.join("operation.json"))?;
+            let cfg = Settings::load()?;
+            cfg.configured()?;
+            if action != "cancel" && (!cfg.full() || state.get("policy").is_some()) {
+                permit(
+                    state["policy"] == cfg.policy_id(),
+                    "Operation belongs to another access policy.",
+                )?;
+            }
             if state["status"] == "running" {
                 let result = read_json(&dir.join("result.json"))
                     .unwrap_or_else(|_| error("supervisor_lost", "operation supervisor exited"));

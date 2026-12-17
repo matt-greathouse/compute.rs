@@ -69,6 +69,10 @@ enum Cmd {
     #[command(subcommand)]
     Browser(Browser),
     #[command(subcommand)]
+    Integration(Integration),
+    #[command(subcommand)]
+    Apps(Apps),
+    #[command(subcommand)]
     Model(Model),
     /// Print desktop lease activity in Prometheus text format
     Metrics,
@@ -248,6 +252,7 @@ group!(Image {
     Info => "image.info",
     Split => "image.split"
 });
+group!(Integration { Invoke => "integration.invoke" });
 group!(Browser {
     Open => "browser.open",
     Inspect => "browser.inspect"
@@ -259,14 +264,46 @@ group!(Model {
 
 #[derive(Subcommand)]
 enum Server {
-    /// Serve registered apps, or one Lua file, until interrupted
+    /// Run the shared HTTP/MCP listener in the foreground
     Start {
-        app: Option<String>,
         #[arg(long)]
         listen: Option<SocketAddr>,
     },
+    Status,
+    Stop,
 }
-
+#[derive(Subcommand)]
+enum Apps {
+    List,
+    Info {
+        id: String,
+    },
+    Refresh,
+    /// Register a trusted package from its app.toml manifest
+    Install {
+        manifest: PathBuf,
+    },
+}
+fn apps(action: Apps) -> Result<Value> {
+    let mut settings = Settings::load()?;
+    let root = home()?;
+    if let Apps::Install { manifest } = action {
+        let (id, path) = compute_platform::catalog::install(&root, &manifest, &settings)?;
+        settings.apps.insert(id.clone(), path);
+        settings.save()?;
+        service::refresh(&root)?;
+        return Ok(ok(json!({"installed":id})));
+    }
+    let catalog = compute_platform::catalog::discover(&settings);
+    match action {
+        Apps::Info { id } => Ok(ok(json!(catalog.get(&id).context("Unknown application")?))),
+        Apps::Refresh => {
+            service::refresh(&root)?;
+            Ok(ok(json!(catalog)))
+        }
+        _ => Ok(ok(json!(catalog))),
+    }
+}
 fn parse(args: &[String]) -> Result<Value> {
     let mut p = json!({});
     let count = args.len();
@@ -325,6 +362,7 @@ fn execute(cli: Cli) -> Result<Value> {
     let token = cli.token;
     let call = |m: &str, p: Value| -> Result<Value> {
         if m == "model.test" {
+            Settings::load()?.require_full()?;
             return Ok(ok(compute_inference::test(
                 &Settings::load()?,
                 p["profile"].as_str(),
@@ -332,6 +370,14 @@ fn execute(cli: Cli) -> Result<Value> {
             )?));
         }
         protocol::Command::parse(m, &p)?;
+        let cfg = Settings::load()?;
+        let control = matches!(
+            m,
+            "ping" | "schema" | "capabilities" | "daemon.stop" | "session.release"
+        ) || m == "desktop.permissions" && p["request"] != true;
+        if !control {
+            cfg.configured()?;
+        }
         if !cli.no_start {
             daemon::ensure_started(&exe)?;
         }
@@ -344,7 +390,11 @@ fn execute(cli: Cli) -> Result<Value> {
         } else {
             token.clone()
         };
-        let r = daemon::send(&Request::new(session, m, p, key.clone()));
+        let mut request = Request::new(session, m, p, key.clone());
+        if !control {
+            request.policy = Some(cfg.policy_id());
+        }
+        let r = daemon::send(&request);
         if owned {
             daemon::release(session, key.as_ref().unwrap())?;
         }
@@ -353,6 +403,7 @@ fn execute(cli: Cli) -> Result<Value> {
 
     match cli.command {
         Cmd::Exec { wait_ms, argv } => {
+            Settings::load()?.require_full()?;
             if !cli.no_start {
                 daemon::ensure_started(&exe)?;
             }
@@ -407,8 +458,11 @@ fn execute(cli: Cli) -> Result<Value> {
                 _ => Ok(ok(json!(Settings::load()?))),
             }
         }
-        Cmd::Server(Server::Start { app, listen }) => {
-            server::serve(app, listen)?;
+        Cmd::Apps(action) => apps(action),
+        Cmd::Server(Server::Status) => Ok(ok(service::status(&home()?)?)),
+        Cmd::Server(Server::Stop) => Ok(ok(service::stop(&home()?)?)),
+        Cmd::Server(Server::Start { listen }) => {
+            server::serve(listen)?;
             Ok(Value::Null)
         }
         Cmd::Run {
@@ -513,6 +567,7 @@ fn execute(cli: Cli) -> Result<Value> {
         Cmd::Keyboard(action) => action.invoke(call),
         Cmd::Clipboard(action) => action.invoke(call),
         Cmd::Image(action) => action.invoke(call),
+        Cmd::Integration(action) => action.invoke(call),
         Cmd::Browser(action) => action.invoke(call),
         Cmd::Model(action) => action.invoke(call),
         Cmd::Call(p) => call(&p.method, parse(&p.args)?),
@@ -547,6 +602,9 @@ fn child_with_lease(
     argv: &[std::ffi::OsString],
 ) -> Result<std::process::ExitStatus> {
     use std::time::{Duration, Instant};
+    let settings = Settings::load()?;
+    settings.require_full()?;
+    let policy = settings.policy_id();
     let mut child = std::process::Command::new(&argv[0])
         .args(&argv[1..])
         .env("COMPUTE_SESSION", session)
@@ -556,6 +614,11 @@ fn child_with_lease(
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(status);
+        }
+        if let Err(error) = Settings::load().and_then(|s| s.check_policy(Some(&policy))) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
         }
         if renewed.elapsed() >= Duration::from_secs(60) {
             let req = Request::new(session, "session.renew", json!({}), Some(key.to_owned()));

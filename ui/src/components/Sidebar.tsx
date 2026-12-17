@@ -1,6 +1,7 @@
 import type { View } from "../hooks/useSettingsView";
 import {
   Settings2,
+  LayoutGrid,
   Boxes,
   Plug,
   Globe,
@@ -16,10 +17,11 @@ import css from "../settings.module.css";
 import mark from "../../mark.svg";
 const icons = {
   General: Settings2,
+  Apps: LayoutGrid,
   Models: Boxes,
   Providers: Plug,
-  Browser: Globe,
-  "Server & Apps": Network,
+  Browsers: Globe,
+  Server: Network,
   Recording: Video,
   Permissions: ShieldCheck,
   Advanced: SlidersHorizontal,
@@ -92,7 +94,7 @@ export function Sidebar({ view }: { view: View }) {
       </nav>
       <button
         className={css.health}
-        onClick={() => navigate("Server & Apps")}
+        onClick={() => navigate("Server")}
         data-status={status}
       >
         <i />

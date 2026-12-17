@@ -3,60 +3,7 @@ use reqwest::Url;
 use std::{io::Read, net::TcpStream, process::Command};
 use tungstenite::Message;
 
-fn executable(id: &str) -> Result<PathBuf> {
-    let name = match id {
-        "chrome" => "chrome",
-        "edge" => "msedge",
-        "firefox" => "firefox",
-        "brave" => "brave",
-        "chromium" => "chromium",
-        _ => bail!("unsupported browser"),
-    };
-    #[cfg(windows)]
-    {
-        let sub = match id {
-            "chrome" => r"Google\Chrome\Application",
-            "edge" => r"Microsoft\Edge\Application",
-            "firefox" => "Mozilla Firefox",
-            "brave" => r"BraveSoftware\Brave-Browser\Application",
-            _ => "Chromium",
-        };
-        for k in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
-            if let Some(base) = std::env::var_os(k) {
-                let p = PathBuf::from(base).join(sub).join(format!("{name}.exe"));
-                if p.is_file() {
-                    return Ok(p);
-                }
-            }
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let bundle = match id {
-            "chrome" => "Google Chrome",
-            "edge" => "Microsoft Edge",
-            "brave" => "Brave Browser",
-            "firefox" => "Firefox",
-            _ => "Chromium",
-        };
-        let path = PathBuf::from(format!(
-            "/Applications/{bundle}.app/Contents/MacOS/{bundle}"
-        ));
-        if path.is_file() {
-            return Ok(path);
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if id == "chrome" {
-            return Ok("google-chrome".into());
-        }
-        if id == "edge" {
-            return Ok("microsoft-edge".into());
-        }
-    }
-    Ok(PathBuf::from(name))
-}
+use native::catalog;
 fn inspect(script: &str) -> Result<()> {
     ensure!(
         !script.trim().is_empty() && script.len() <= 64000,
@@ -122,11 +69,15 @@ pub fn run(method: &str, p: &Value, root: &Path) -> Result<Value> {
     let id = p["browser"].as_str().unwrap_or(&cfg.browser);
     let profile = p["profile"].as_str().unwrap_or(&cfg.browser_profile);
     ensure!(valid_name(profile), "invalid profile");
-    let path = executable(id)?;
+    permit(
+        cfg.enabled(id) && catalog::BROWSERS.contains(&id),
+        "Unsupported or disabled browser",
+    )?;
+    let path = catalog::executable(&cfg, id).context("Browser not installed")?;
     let dir = root.join("browsers").join(id).join(profile);
     private_dir(&dir)?;
     let mut cmd = Command::new(path);
-    if id == "firefox" {
+    if !catalog::chromium(id) {
         cmd.arg("-profile").arg(&dir);
     } else {
         cmd.arg(format!("--user-data-dir={}", dir.display()))
@@ -136,6 +87,9 @@ pub fn run(method: &str, p: &Value, root: &Path) -> Result<Value> {
         }
     }
     if method == "browser.open" {
+        if catalog::chromium(id) {
+            cmd.arg("--remote-debugging-port=0");
+        }
         let text = field(p, "url")?;
         ensure!(
             !text.chars().any(char::is_control)
@@ -149,7 +103,7 @@ pub fn run(method: &str, p: &Value, root: &Path) -> Result<Value> {
         return Ok(json!({"pid":c.id(),"url":text,"browser":id}));
     }
     ensure!(
-        id != "firefox" && p["read_only"] != false,
+        catalog::chromium(id) && p["read_only"] != false,
         "read-only Chromium inspection required"
     );
     let script = field(p, "script")?;
@@ -249,4 +203,294 @@ fn rejects_dom_actions() {
         assert!(inspect(s).is_err())
     }
     assert!(inspect("document.title").is_ok())
+}
+
+fn pages(dir: &Path) -> Result<(u16, Vec<Value>)> {
+    let port = std::fs::read_to_string(dir.join("DevToolsActivePort"))?
+        .lines()
+        .next()
+        .context("missing port")?
+        .parse::<u16>()?;
+    let response = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(1))
+        .build()?
+        .get(format!("http://127.0.0.1:{port}/json/list"))
+        .send()?;
+    let mut tabs: Vec<Value> = serde_json::from_reader(response.take(4_194_304))?;
+    tabs.retain(|t| t["type"] == "page");
+    Ok((port, tabs))
+}
+fn permitted(cfg: &Settings, tab: &Value) -> bool {
+    cfg.full() || tab["url"].as_str().is_some_and(|url| cfg.allows_site(url))
+}
+pub fn limited_open(cfg: &Settings, p: &Value, root: &Path) -> Result<Value> {
+    permit(
+        cfg.allows_site(field(p, "url")?),
+        "Only allowed HTTPS websites can be opened.",
+    )?;
+    let id = p["browser"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| catalog::browser_for(cfg))
+        .context("Install a managed Chromium browser")?;
+    let url = field(p, "url")?;
+    permit(
+        cfg.enabled(&id) && catalog::chromium(&id) && cfg.allows_site(url),
+        "Choose an allowed HTTPS website and a compatible managed browser.",
+    )?;
+    let path = catalog::executable(cfg, &id).context("Browser not installed")?;
+    control(cfg, &id, "open_url", p, root, &path)
+}
+fn browser_focus(path: &Path) -> Result<()> {
+    let w = native::windows()?
+        .into_iter()
+        .find(|w| {
+            w["pid"]
+                .as_u64()
+                .and_then(|id| catalog::process(id as u32))
+                .as_deref()
+                == Some(path)
+        })
+        .context("No browser window found")?;
+    native::execute("window.activate", &json!({"id":w["id"]}))?;
+    let start = Instant::now();
+    loop {
+        if native::active().is_ok_and(|w| {
+            w["pid"]
+                .as_u64()
+                .and_then(|pid| catalog::process(pid as u32))
+                .as_deref()
+                == Some(path)
+        }) {
+            return Ok(());
+        }
+        ensure!(
+            start.elapsed() < Duration::from_secs(3),
+            "Browser lost focus"
+        );
+        sleep(Duration::from_millis(40));
+    }
+}
+pub fn control(
+    cfg: &Settings,
+    id: &str,
+    action: &str,
+    p: &Value,
+    root: &Path,
+    path: &Path,
+) -> Result<Value> {
+    let mut dir = root.join("browsers").join(id).join(&cfg.browser_profile);
+    if !cfg.full() {
+        dir = dir.join("limited")
+    }
+    if matches!(action, "launch" | "open_url" | "new_tab") {
+        let url = if action == "open_url" {
+            field(p, "url")?
+        } else {
+            "about:blank"
+        };
+        if action == "open_url" {
+            ensure!(
+                !url.chars().any(char::is_control)
+                    && matches!(Url::parse(url)?.scheme(), "https" | "http"),
+                "Expected a web URL"
+            );
+            permit(
+                cfg.full() || catalog::chromium(id) && cfg.allows_site(url),
+                "Website is not allowed.",
+            )?;
+        }
+        private_dir(&dir)?;
+        let mut cmd = Command::new(path);
+        if catalog::chromium(id) {
+            cmd.arg(format!("--user-data-dir={}", dir.display()))
+                .args(["--no-first-run", "--remote-debugging-port=0"]);
+            if !cfg.proxy.is_empty() {
+                cmd.arg(format!("--proxy-server={}", cfg.proxy));
+            }
+        } else {
+            cmd.arg("-profile").arg(&dir);
+        }
+        if action == "new_tab" && !catalog::chromium(id) {
+            cmd.arg("-new-tab");
+        }
+        let verify = !cfg.full() && action == "open_url";
+        let before = if verify {
+            pages(&dir).map(|(_, tabs)| tabs).unwrap_or_default()
+        } else {
+            vec![]
+        };
+        Settings::at(root)?.check_policy(Some(&cfg.policy_id()))?;
+        let child = cmd.arg(url).spawn()?;
+        if verify {
+            let start = Instant::now();
+            loop {
+                Settings::at(root)?.check_policy(Some(&cfg.policy_id()))?;
+                if let Ok(Some((target_id, host))) = focused_site(cfg, &dir)
+                    && !before.iter().any(|t| t["id"] == target_id)
+                {
+                    return Ok(json!({"browser":id,"target_id":target_id,"host":host}));
+                }
+                permit(
+                    start.elapsed() < Duration::from_secs(10),
+                    "Cannot verify the final website. Check the active tab and website permissions.",
+                )?;
+                sleep(Duration::from_millis(100));
+            }
+        }
+        return Ok(json!({"browser":id,"pid":child.id(),"requested":url}));
+    }
+    if matches!(action, "list_tabs" | "activate_tab") {
+        let (port, tabs) = pages(&dir)?;
+        let mut result = vec![];
+        for t in &tabs {
+            if !permitted(cfg, t) {
+                continue;
+            }
+            result.push(json!({"target_id":t["id"],"url":t["url"],"title":t["title"]}));
+        }
+        if action == "list_tabs" {
+            return Ok(json!({"tabs":result}));
+        }
+        let target = field(p, "target_id")?;
+        permit(
+            result.iter().any(|t| t["target_id"] == target),
+            "Tab unavailable or website access denied.",
+        )?;
+        permit(
+            cfg.full() || tabs.iter().all(|t| permitted(cfg, t)),
+            "Close other sites before switching tabs.",
+        )?;
+        browser_focus(path)?;
+        for _ in 0..=tabs.len() {
+            Settings::at(root)?.check_policy(Some(&cfg.policy_id()))?;
+            let (_, current) = pages(&dir)?;
+            permit(
+                cfg.full() || current.iter().all(|t| permitted(cfg, t)),
+                "Website access changed.",
+            )?;
+            let focused = current.iter().find(|t| {
+                t["webSocketDebuggerUrl"].as_str().is_some_and(|socket| {
+                    eval(socket, port, "document.hasFocus()").is_ok_and(|v| v == true)
+                })
+            });
+            let t = focused.context("Focus a managed browser window")?;
+            if t["id"] == target {
+                return Ok(json!({"target_id":target}));
+            }
+            let w = native::active()?;
+            permit(
+                w["pid"]
+                    .as_u64()
+                    .and_then(|v| catalog::process(v as u32))
+                    .as_deref()
+                    == Some(path),
+                "Browser lost focus",
+            )?;
+            native::execute("keyboard.press", &json!({"keys":"ctrl+tab"}))?;
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_millis(500)
+                && eval(
+                    field(t, "webSocketDebuggerUrl")?,
+                    port,
+                    "document.hasFocus()",
+                )
+                .is_ok_and(|v| v == true)
+            {
+                sleep(Duration::from_millis(25))
+            }
+        }
+        bail!("The tab is in another window")
+    }
+    browser_focus(path)?;
+    if action == "focus" {
+        return Ok(json!({"focused":id}));
+    }
+    cfg.require_full()?;
+    let keys = match action {
+        "back" => {
+            if cfg!(target_os = "macos") {
+                "Cmd+["
+            } else {
+                "Alt+Left"
+            }
+        }
+        "forward" => {
+            if cfg!(target_os = "macos") {
+                "Cmd+]"
+            } else {
+                "Alt+Right"
+            }
+        }
+        "reload" => "primary+r",
+        _ => bail!("Unsupported browser action"),
+    };
+    native::execute("keyboard.press", &json!({"keys":keys}))
+}
+
+// A title or a matching process alone cannot identify a site. Resolve only the
+// focused document in Compute's profile and check its live origin again.
+fn focused_site(cfg: &Settings, dir: &Path) -> Result<Option<(String, String)>> {
+    let (port, tabs) = pages(dir)?;
+    for tab in tabs.iter().take(40) {
+        if !cfg.allows_site(tab["url"].as_str().unwrap_or("")) {
+            continue;
+        }
+        let socket = field(tab, "webSocketDebuggerUrl")?;
+        let Ok(page) = eval(
+            socket,
+            port,
+            "document.hasFocus() && document.readyState !== 'loading' ? location.href : null",
+        ) else {
+            continue;
+        };
+        if let Some(url) = page.as_str()
+            && cfg.allows_site(url)
+            && let Some(host) = Url::parse(url)?.domain()
+        {
+            return Ok(Some((field(tab, "id")?.to_string(), host.to_string())));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn suggestion(cfg: &Settings, path: &Path, root: &Path) -> Option<String> {
+    let id = catalog::identify(cfg, path)?;
+    if !cfg.enabled(&id) {
+        return None;
+    }
+    if catalog::chromium(&id) && !cfg.apps.is_empty() {
+        let mut dir = root.join("browsers").join(&id).join(&cfg.browser_profile);
+        if !cfg.full() {
+            dir = dir.join("limited")
+        }
+        if let Ok(Some((_, host))) = focused_site(cfg, &dir)
+            && let Some(app) = catalog::discover(cfg)
+                .into_values()
+                .find(|a| a.available && a.hosts.contains(&host))
+        {
+            return Some(app.id);
+        }
+    }
+    cfg.allows_path(path).then_some(id)
+}
+
+#[test]
+fn redirected_tabs_are_filtered_by_final_host() {
+    let cfg = Settings {
+        access: "limited".into(),
+        allowed_sites: vec!["example.org".into()],
+        ..Settings::default()
+    };
+    assert!(permitted(&cfg, &json!({"url":"https://example.org/"})));
+    for url in [
+        "https://other.org/",
+        "https://example.org.evil.invalid",
+        "about:blank",
+        "chrome://settings",
+    ] {
+        assert!(!permitted(&cfg, &json!({"url":url})));
+    }
 }

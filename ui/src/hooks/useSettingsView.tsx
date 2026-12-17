@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import {
   filter,
+  broadens,
+  type Catalog,
   profilesFor,
   validName,
   type Info,
@@ -37,7 +39,9 @@ export function useSettingsView(info: Info) {
     dispatch({ type: "keys", keys });
   const { status, running, restart, markRestart } = useServer();
   const [focus, setFocus] = useState<{ label: string }>();
-  const [tab, select] = useState<Section>("General"),
+  const [tab, select] = useState<Section>(
+      info.settings.access === "unconfigured" ? "Permissions" : "General",
+    ),
     [q, search] = useState(""),
     [notice, tell] = useState(""),
     [error, warn] = useState(""),
@@ -48,6 +52,44 @@ export function useSettingsView(info: Info) {
     [provider, choose] = useState(s.profiles[s.active].provider),
     [connectionStatus, report] = useState<Record<string, string>>({});
   const { access, setAccess } = usePermissions(tab === "Permissions", warn);
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [refresh, setRefresh] = useState(0);
+  const [inventory, setInventory] = useState<string[]>([]);
+  useEffect(() => {
+    if (tab !== "Apps" && tab !== "Permissions" && tab !== "Browsers") return;
+    let active = true;
+    void invoke<Catalog>("catalog", { draft: s, refresh: false })
+      .then((c) => {
+        if (active) setCatalog(c);
+      })
+      .catch((e) => {
+        if (active) warn(String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [s, tab, refresh]);
+  useEffect(() => {
+    if (tab === "Permissions" && s.access === "limited")
+      void invoke<string[]>("inventory")
+        .then(setInventory)
+        .catch((e) => warn(String(e)));
+  }, [tab, s.access, refresh]);
+  function refreshApps() {
+    return task(async () => {
+      await invoke("catalog", { draft: s, refresh: true });
+      setRefresh((v) => v + 1);
+      tell("App list refreshed");
+    });
+  }
+  function executable(id?: string) {
+    return task(async () => {
+      const { path } = await act("select-executable");
+      if (!path) return;
+      if (id) change({ executables: { ...s.executables, [id]: path } });
+      else change({ allowed_apps: [...new Set([...s.allowed_apps, path])] });
+    });
+  }
   const finder = useRef<HTMLInputElement>(null);
   const profile = s.profiles[selected] ?? s.profiles[s.active],
     connection = s.providers[provider] ?? s.providers[profile.provider];
@@ -108,7 +150,23 @@ export function useSettingsView(info: Info) {
     item?.focus();
     row?.scrollIntoView({ block: "center" });
   }, [focus]);
-  function commit(patch?: Partial<Preference>, undoing = false) {
+  function commit(
+    patch?: Partial<Preference>,
+    undoing = false,
+    confirmed = false,
+  ): Promise<void> {
+    if (!patch && !confirmed && broadens(saved, s)) {
+      ask({
+        title: "Allow this access?",
+        hint:
+          s.access === "full"
+            ? "Compute tools and trusted Lua apps can control your desktop and access local files. Connected clients can run enabled apps."
+            : "Selected apps and websites will become available to automation. Review the list before saving.",
+        label: "Allow and save",
+        run: () => void commit(undefined, false, true),
+      });
+      return Promise.resolve();
+    }
     return task(async () => {
       const draft = patch
         ? { ...saved, ...patch }
@@ -123,7 +181,6 @@ export function useSettingsView(info: Info) {
         if (
           running &&
           (s.listen !== saved.listen ||
-            JSON.stringify(s.apps) !== JSON.stringify(saved.apps) ||
             JSON.stringify(s.origins) !== JSON.stringify(saved.origins) ||
             keys["server-token"])
         )
@@ -216,12 +273,12 @@ export function useSettingsView(info: Info) {
       title: "Add " + kind,
       hint:
         kind === "app"
-          ? "Choose a stable name, then select a trusted Lua file. Apps run with your user permissions."
+          ? "Choose the package ID, then select its app.toml or a trusted Lua file. In Full Access these run with your user permissions."
           : "Use letters, numbers, underscores and hyphens.",
       label: kind === "app" ? "Choose file…" : "Add " + kind,
       used: Object.keys(
         kind === "app"
-          ? s.apps
+          ? { ...s.apps, ...catalog?.apps }
           : kind === "provider"
             ? s.providers
             : s.profiles,
@@ -279,6 +336,10 @@ export function useSettingsView(info: Info) {
 
   return {
     info,
+    catalog,
+    inventory,
+    refreshApps,
+    executable,
     s,
     saved,
     keys,

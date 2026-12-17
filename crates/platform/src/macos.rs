@@ -130,12 +130,23 @@ end run"#,
     Ok(json!({"id":id}))
 }
 pub fn focused() -> Result<Value> {
-    let r = script(
-        r#"tell application "System Events" to tell first application process whose frontmost is true to get role of (value of attribute "AXFocusedUIElement")"#,
+    let value = script(
+        r#"tell application "System Events" to tell first application process whose frontmost is true
+    set elementRef to value of attribute "AXFocusedUIElement"
+    set fieldName to ""
+    try
+        set fieldName to description of elementRef as text
+    end try
+    try
+        set fieldName to fieldName & " " & (value of attribute "AXPlaceholderValue" of elementRef as text)
+    end try
+    return (role of elementRef as text) & "|" & fieldName
+ end tell"#,
         &[],
     )?;
+    let (role, name) = value.split_once('|').unwrap_or((&value, ""));
     Ok(
-        json!({"available":true,"role":r,"accepts_text_input":matches!(r.as_str(),"AXTextField"|"AXTextArea")}),
+        json!({"available":true,"name":name,"role":role,"accepts_text_input":matches!(role,"AXTextField"|"AXTextArea"|"AXSearchField")}),
     )
 }
 pub fn snapshot(p: &Value) -> Result<Vec<Value>> {

@@ -539,6 +539,13 @@ local function handle_app_mode(app)
   ctx:trace("input", input)
   local started_at = __clock()
   local run_ok, result = xpcall(function()
+    if context.restricted then
+      return command.run({
+        progress = function(_, value) ctx:progress(value) end,
+        cancelled = function() return ctx:cancelled() end,
+        request_approval = function(_, request) return ctx:request_approval(request) end,
+      }, input)
+    end
     return command.run(ctx, input)
   end, function(err) return err end)
   if not run_ok then
@@ -574,7 +581,7 @@ local function handle_app_mode(app)
   if type(result) == "table" and result.__ac_mcp_result == true then
     output_ok, output_err = validate_mcp_result(result, "result")
   else
-    local output_schema = normalize_schema(command.output or {}, false)
+    local output_schema = normalize_schema(command.output or {type="object",additionalProperties=true}, false)
     output_ok, output_err = validate_value(output_schema, result, "result", false)
   end
   if not output_ok then

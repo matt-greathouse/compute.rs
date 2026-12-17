@@ -1,3 +1,4 @@
+import { Access } from "../components/Access";
 import type { View } from "../hooks/useSettingsView";
 import { ArrowUpRight } from "lucide-react";
 import { Panel, Row } from "../components/Controls";
@@ -7,7 +8,8 @@ export function Permissions({ view }: { view: View }) {
   const { info, access, run } = view;
   return (
     <>
-      <Panel label="Desktop access">
+      <Access view={view} />
+      <Panel label="Operating system permissions">
         {(["accessibility", "screen_capture"] as const).map((k) => (
           <Row
             key={k}
@@ -35,7 +37,12 @@ export function Permissions({ view }: { view: View }) {
       </Panel>
       <div className={css.actions}>
         <button onClick={() => run("permissions")}>Refresh</button>
-        <button onClick={() => run("test-capture")}>Test capture</button>
+        <button
+          disabled={view.saved.access !== "full" || view.s.access !== "full"}
+          onClick={() => run("test-capture")}
+        >
+          Test capture
+        </button>
         {info.platform === "macos" && (
           <button onClick={() => run("request")}>Request access</button>
         )}

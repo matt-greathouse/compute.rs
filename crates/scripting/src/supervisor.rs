@@ -1,6 +1,19 @@
 use super::*;
 impl Job {
-    pub fn run(self, background: bool) -> Result<Value> {
+    pub fn run(mut self, background: bool) -> Result<Value> {
+        let cfg = Settings::load()?;
+        cfg.check_policy(self.policy.as_deref())?;
+        self.policy = Some(cfg.policy_id());
+        if self.agent_stdio {
+            cfg.require_full()?;
+        }
+        if let Some(id) = self.script.strip_prefix("builtin:") {
+            permit(
+                compute_platform::catalog::reserved(id)
+                    && compute_platform::catalog::built_in(&cfg, id).available,
+                "Integration unavailable or disabled.",
+            )?;
+        }
         ensure!(
             self.input.is_object() && self.vars.is_object(),
             "expected object input and vars"
@@ -12,7 +25,7 @@ impl Job {
         let id = Uuid::new_v4();
         let path = operation_dir(id)?;
         private_dir(&path)?;
-        let state = json!({"id":id,"status":"running","background":background,"started":now(),"command":self.command,"script":self.script,"session":self.session});
+        let state = json!({"id":id,"status":"running","background":background,"policy":self.policy,"started":now(),"command":self.command,"script":self.script,"session":self.session});
         write_json(&path.join("operation.json"), &state)?;
         if background {
             if let Err(e) = self.spawn_supervisor(id, &path) {
@@ -95,6 +108,8 @@ impl Job {
             }
         };
         let root = home()?;
+        let settings = Settings::at(&root)?;
+        settings.check_policy(self.policy.as_deref())?;
         let temp = tempfile::Builder::new()
             .prefix("worker-")
             .tempdir_in(&root)?;
@@ -153,18 +168,22 @@ impl Job {
         let ctx = json!({"session":self.session,"control_session":token,"managed_lease":managed,"control_scope":"desktop:local","active_control_opts":{"owner":owner,"ttl_ms":600000},"vars":vars,"monotonic_ms":0,"dry_run":self.dry_run,"agent_stdio":self.agent_stdio});
         write_json(
             &work.join("job.json"),
-            &json!({"context":ctx,"deadline_ms":deadline,"operation_id":op.and_then(Path::file_name).and_then(|s|s.to_str()),"args":self.args,"path":self.script,"schema":self.schema}),
+            &json!({"policy":self.policy,"context":ctx,"deadline_ms":deadline,"operation_id":op.and_then(Path::file_name).and_then(|s|s.to_str()),"args":self.args,"path":self.script,"schema":self.schema}),
         )?;
         if interrupted() {
             return Ok(stopped());
         }
-        let settings = Settings::load()?;
-        let recording =
-            if settings.recording && !self.dry_run && !self.schema && self.command.is_some() {
-                Some(Recording::start(settings.retention_days))
-            } else {
-                None
-            };
+        Settings::load()?.check_policy(self.policy.as_deref())?;
+        let recording = if settings.full()
+            && settings.recording
+            && !self.dry_run
+            && !self.schema
+            && self.command.is_some()
+        {
+            Some(Recording::start(settings.retention_days))
+        } else {
+            None
+        };
         let mut cmd = hidden_command()?;
         cmd.arg("worker").arg(work).env("COMPUTE_HOME", &root);
         if !self.agent_stdio {
@@ -173,6 +192,17 @@ impl Job {
         let mut c = cmd.spawn()?;
         let mut last = Instant::now();
         let mut result = loop {
+            if Settings::load()
+                .and_then(|s| s.check_policy(self.policy.as_deref()))
+                .is_err()
+            {
+                let _ = c.kill();
+                let _ = c.wait();
+                break error(
+                    "permission_denied",
+                    "Access changed while the workflow was running",
+                );
+            }
             if let Some(status) = c.try_wait()? {
                 break if status.success() {
                     read_json(&work.join("reply.json"))?

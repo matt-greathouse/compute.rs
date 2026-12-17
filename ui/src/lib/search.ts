@@ -1,5 +1,6 @@
 import type { Section } from "../model";
 const index: Record<Section, Record<string, string>> = {
+  Apps: { "Installed integrations": "discord steam lua catalog packages" },
   General: {
     Appearance: "theme light dark system",
     "Launch at login": "startup tray",
@@ -19,16 +20,16 @@ const index: Record<Section, Record<string, string>> = {
     "API base URL": "endpoint",
     "Use an API key": "authentication credentials",
   },
-  Browser: {
-    Browser: "chrome edge firefox brave chromium",
+  Browsers: {
+    Browser: "chrome edge firefox brave chromium zen",
     Profile: "browser profile",
     "Proxy server": "socks network",
   },
-  "Server & Apps": {
+  Server: {
     "Listen address": "server port http mcp",
     "Bearer token": "security",
     "Allowed origins": "cors",
-    "Check configuration": "test apps lua",
+    "Check configuration": "test connection",
   },
   Recording: {
     "Record desktop activity": "screen video",
@@ -36,6 +37,7 @@ const index: Record<Section, Record<string, string>> = {
     "Local recordings": "folder mp4",
   },
   Permissions: {
+    "Access level": "limited full applications websites allowlist",
     Accessibility: "desktop access",
     "Screen capture": "privacy screenshots",
   },

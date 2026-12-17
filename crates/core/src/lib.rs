@@ -1,4 +1,7 @@
+mod access;
 mod errors;
+pub mod service;
+pub use access::*;
 pub mod protocol;
 use anyhow::{Context, Result, ensure};
 use directories::ProjectDirs;
@@ -89,6 +92,12 @@ pub fn credential(name: &str) -> Result<Option<String>> {
 pub struct Settings {
     #[ts(type = "\"system\" | \"light\" | \"dark\"")]
     pub theme: String,
+    #[ts(type = "\"unconfigured\" | \"limited\" | \"full\"")]
+    pub access: String,
+    pub allowed_apps: Vec<String>,
+    pub allowed_sites: Vec<String>,
+    pub disabled_apps: Vec<String>,
+    pub executables: BTreeMap<String, String>,
     pub start_at_login: bool,
     pub active: String,
     pub profiles: BTreeMap<String, Profile>,
@@ -148,7 +157,12 @@ impl Default for Settings {
             proxy: String::new(),
             listen: "127.0.0.1:8787".into(),
             origins: vec![],
-            apps: BTreeMap::from([("desktop".into(), "builtin:desktop".into())]),
+            apps: BTreeMap::new(),
+            access: "unconfigured".into(),
+            allowed_apps: vec![],
+            allowed_sites: vec![],
+            disabled_apps: vec![],
+            executables: BTreeMap::new(),
             recording: false,
             retention_days: 14,
         }
@@ -163,11 +177,30 @@ impl Settings {
         if !p.try_exists()? {
             return Ok(Self::default());
         }
-        let s: Self = toml::from_str(&fs::read_to_string(p)?)?;
+        let mut s: Self = toml::from_str(&fs::read_to_string(p)?)?;
+        if s.apps
+            .get("desktop")
+            .is_some_and(|v| v == "builtin:desktop")
+        {
+            s.apps.remove("desktop");
+        }
+        // Preserve legacy aliases when a bundled integration claims the same name.
+        for id in BUILTIN_IDS {
+            if let Some(script) = s.apps.remove(*id) {
+                let mut name = format!("local_{id}");
+                let mut suffix = 2;
+                while s.apps.contains_key(&name) {
+                    name = format!("local_{id}_{suffix}");
+                    suffix += 1;
+                }
+                s.apps.insert(name, script);
+            }
+        }
         s.validate()?;
         Ok(s)
     }
     pub fn validate(&self) -> Result<()> {
+        self.validate_access()?;
         ensure!(
             matches!(self.theme.as_str(), "system" | "light" | "dark"),
             "invalid appearance"
@@ -209,7 +242,7 @@ impl Settings {
             valid_name(&self.browser_profile)
                 && matches!(
                     self.browser.as_str(),
-                    "chrome" | "edge" | "chromium" | "brave" | "firefox"
+                    "chrome" | "edge" | "chromium" | "brave" | "firefox" | "zen"
                 ),
             "invalid browser or profile"
         );
@@ -235,9 +268,10 @@ impl Settings {
             );
         }
         ensure!(
-            self.apps
-                .iter()
-                .all(|(k, v)| valid_name(k) && k != "operation" && !v.trim().is_empty()),
+            self.apps.iter().all(|(k, v)| valid_name(k)
+                && !BUILTIN_IDS.contains(&k.as_str())
+                && !v.trim().is_empty()
+                && !v.starts_with("builtin:")),
             "invalid app name or path"
         );
         ensure!(
@@ -267,6 +301,8 @@ pub struct Request {
     pub deadline_ms: Option<i64>,
     #[serde(default)]
     pub operation_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub policy: Option<String>,
 }
 impl Request {
     pub fn new(session: &str, method: &str, params: Value, token: Option<String>) -> Self {
@@ -278,6 +314,7 @@ impl Request {
             token,
             deadline_ms: None,
             operation_id: None,
+            policy: None,
         }
     }
 }

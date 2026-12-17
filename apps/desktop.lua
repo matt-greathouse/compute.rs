@@ -43,6 +43,7 @@ command_from_tool("observe", ac.tools.observe_desktop({
   include_accessibility = false,
 }), function(result)
   local image = result.image or result.__ac_image_path
+  result.suggested_app = result.app and result.app.suggested_app
   return ac.mcp.result({
     text = "Current desktop observation",
     structured = result,
@@ -127,4 +128,4 @@ commands.status = {
   end,
 }
 
-return ac.app {name="desktop",title="Desktop",version="2.0.0",commands=commands}
+return ac.app {name="desktop",title="Desktop",version="3.0.0",commands=commands}

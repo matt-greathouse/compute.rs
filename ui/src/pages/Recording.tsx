@@ -4,6 +4,17 @@ import { Panel, Row, Toggle } from "../components/Controls";
 
 export function Recording({ view }: { view: View }) {
   const { s, change, run } = view;
+  if (s.access !== "full")
+    return (
+      <Panel label="Command recording">
+        <Row
+          title="Recording paused"
+          hint="Recording captures the full screen. It is unavailable until Full Access is granted."
+        >
+          <span>Off</span>
+        </Row>
+      </Panel>
+    );
   return (
     <Panel label="Command recording">
       <Row

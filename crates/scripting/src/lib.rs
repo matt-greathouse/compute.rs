@@ -35,6 +35,8 @@ fn default_timeout() -> u64 {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Job {
     pub script: String,
+    #[serde(default)]
+    pub policy: Option<String>,
     pub session: String,
     pub command: Option<String>,
     pub schema: bool,
@@ -51,6 +53,7 @@ impl Job {
     pub fn new(path: &str) -> Self {
         Self {
             script: path.into(),
+            policy: None,
             session: "default".into(),
             command: None,
             schema: false,
@@ -65,9 +68,11 @@ impl Job {
     }
     pub fn configured(name: &str) -> Result<Self> {
         let settings = Settings::load()?;
-        Ok(Self::new(
-            settings.apps.get(name).context("unregistered app")?,
-        ))
+        settings.configured()?;
+        let apps = compute_platform::catalog::discover(&settings);
+        let app = apps.get(name).context("Unknown application")?;
+        permit(app.available, &format!("{name}: {}", app.reason))?;
+        Ok(Self::new(&app.script))
     }
 }
 mod operation;

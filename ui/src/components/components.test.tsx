@@ -47,3 +47,48 @@ it("shows readiness and restart instructions", () => {
   expect(html).toContain("Server running");
   expect(html).toContain("Restart to apply");
 });
+
+import { Access } from "./Access";
+import { Apps } from "../pages/Apps";
+it("prompts for setup without preselecting Full Access", () => {
+  const s = { access: "unconfigured", allowed_sites: [], allowed_apps: [] };
+  const html = renderToStaticMarkup(
+    <Access view={{ s, saved: s, inventory: [] } as unknown as View} />,
+  );
+  expect(html).toContain("Choose an access level");
+  expect(html).not.toContain('aria-pressed="true"');
+});
+it("separates browser and website permissions", () => {
+  const s = {
+    access: "limited",
+    allowed_sites: ["allowed.example"],
+    allowed_apps: ["/bin/zen"],
+  };
+  const html = renderToStaticMarkup(
+    <Access view={{ s, saved: s, inventory: [] } as unknown as View} />,
+  );
+  expect(html).toContain("Browser access covers browser controls only");
+  expect(html).toContain("allowed.example");
+  expect(html).toContain("/bin/zen");
+});
+it("describes unavailable integrations and offers manual discovery", () => {
+  const s = { apps: {}, disabled_apps: [] };
+  const catalog = {
+    apps: {
+      zen: {
+        kind: "browser",
+        title: "Zen",
+        id: "zen",
+        reason: "Not installed",
+        capabilities: ["launch"],
+        hosts: [],
+      },
+    },
+  };
+  const html = renderToStaticMarkup(
+    <Apps view={{ s, catalog } as unknown as View} />,
+  );
+  expect(html).toContain("Not installed");
+  expect(html).toContain("Locate");
+  expect(html).toContain("Enable Zen");
+});

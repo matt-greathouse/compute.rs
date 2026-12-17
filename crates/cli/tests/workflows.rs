@@ -10,7 +10,9 @@ use tempfile::TempDir;
 struct Sandbox(TempDir);
 impl Sandbox {
     fn new() -> Self {
-        Self(tempfile::tempdir().unwrap())
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("config.toml"), "access='full'").unwrap();
+        Self(home)
     }
     fn root(&self) -> &Path {
         self.0.path()
@@ -481,6 +483,7 @@ fn command_log_and_trace_redact_api_keys() {
 #[test]
 fn config_init_preserves_existing_settings() {
     let e = Sandbox::new();
+    std::fs::remove_file(e.root().join("config.toml")).unwrap();
     e.run(&["config", "init"]);
     let p = e.root().join("config.toml");
     std::fs::write(&p, "theme='dark'").unwrap();
@@ -595,4 +598,227 @@ fn abandoned_operation_reaches_a_terminal_state() {
         e.request(&["operation", "result", &id])["error"]["code"],
         "supervisor_lost"
     );
+}
+
+#[test]
+fn upgrade_requires_explicit_setup() {
+    let e = Sandbox::new();
+    let cfg = e.root().join("config.toml");
+    std::fs::write(
+        &cfg,
+        "theme='dark'\n[apps]\ndesktop='builtin:desktop'\nhello='examples/hello.lua'",
+    )
+    .unwrap();
+    let s = e.run(&["config", "show"]);
+    assert_eq!(s["access"], "unconfigured");
+    assert_eq!(s["theme"], "dark");
+    assert_eq!(s["apps"]["hello"], "examples/hello.lua");
+    assert_eq!(s["apps"].get("desktop"), None);
+    for args in [
+        &["server", "start"][..],
+        &["screen", "capture"],
+        &["run", "tests/lua/ping.lua"],
+        &["workflow", "schema", "hello"],
+    ] {
+        assert_eq!(
+            e.request(args)["error"]["code"],
+            "permission_denied",
+            "{args:?}"
+        )
+    }
+    assert!(!e.root().join("daemon.id").exists());
+    assert_eq!(e.run(&["server", "status"])["status"], "stopped");
+}
+#[test]
+fn limited_access_rejects_unscoped_commands_and_history() {
+    let e = Sandbox::new();
+    let first = e.run(&[
+        "workflow",
+        "run",
+        "examples/hello.lua",
+        "greet",
+        "--async",
+        "--name",
+        "Ada",
+    ]);
+    let id = first["id"].as_str().unwrap();
+    e.wait(id, |s| s["status"] == "completed");
+    std::fs::write(e.root().join("config.toml"), "access='limited'").unwrap();
+    for args in [
+        &["screen", "capture"][..],
+        &["screen", "snapshot"],
+        &["clipboard", "read"],
+        &["session", "events"],
+        &["operation", "result", id],
+        &["observe", "frames"],
+        &["model", "chat"],
+        &["browser", "inspect", "--script", "document.title"],
+        &["exec", "--", "unused"],
+    ] {
+        let response = e.request(args);
+        assert_eq!(
+            response["error"]["code"], "permission_denied",
+            "{args:?} {response}"
+        );
+    }
+    let desktop = e.run(&["workflow", "schema", "desktop"]);
+    assert!(desktop["commands"]["wait_stable"].is_null());
+    assert!(desktop["commands"]["observe"].is_object());
+    let out = e
+        .cmd()
+        .args([
+            "call",
+            "batch",
+            "--params",
+            r#"{"steps":[{"method":"screen.capture"},{"method":"ping"}]}"#,
+        ])
+        .output()
+        .unwrap();
+    let batch: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        batch["data"]["results"][0]["error"]["code"],
+        "permission_denied"
+    );
+    assert_eq!(batch["data"]["executed"], 1);
+}
+#[test]
+fn restricted_lua_and_local_modules() {
+    let e = Sandbox::new();
+    std::fs::write(e.root().join("config.toml"), "access='limited'").unwrap();
+    let manifest = e.root().join("app.toml");
+    std::fs::write(&manifest, "id='sample'\ntitle='Sample'\nkind='lua'").unwrap();
+    std::fs::create_dir(e.root().join("modules")).unwrap();
+    std::fs::write(
+        e.root().join("modules/math_helper.lua"),
+        "return function(i) return i*2 end",
+    )
+    .unwrap();
+    std::fs::write(e.root().join("main.lua"),r#"
+        assert(not io and not os and not package and not debug and not load and not loadfile and not dofile)
+        assert(not __context and not __compute_batch and not __compute_write_json and not _G)
+        assert(not pcall(require,"socket") and not pcall(require,"../other"))
+        local c = require("compute")
+        local twice = require("math_helper")
+        return c.app{name="sample",commands={
+            echo={input={n=c.integer()},run=function(ctx,v)
+                assert(not ctx.artifact and not ctx.state)
+                return {n=twice(v.n)}
+            end},
+            forbidden={run=function() return c.request("clipboard.read") end}
+        }}
+    "#).unwrap();
+    e.run(&["apps", "install", manifest.to_str().unwrap()]);
+    assert!(e.run(&["workflow", "schema", "sample"])["commands"]["echo"].is_object());
+    let r = e.run(&["workflow", "run", "sample", "echo", "--n", "21"]);
+    assert_eq!(r["result"]["n"], 42);
+    assert_eq!(
+        e.request(&["workflow", "run", "sample", "forbidden"])["error"]["code"],
+        "permission_denied"
+    );
+}
+#[test]
+fn policy_change_invalidates_pending_approval() {
+    let e = Sandbox::new();
+    let r = e.run(&[
+        "workflow",
+        "run",
+        "tests/lua/app-approval.lua",
+        "needs-approval",
+        "--async",
+        "--message",
+        "test",
+    ]);
+    let id = r["id"].as_str().unwrap();
+    let state = e.wait(id, |s| s["approval"]["status"] == "pending");
+    let key = state["approval"]["id"].as_str().unwrap();
+    compute_core::atomic(&e.root().join("config.toml"), b"access='limited'").unwrap();
+    assert_eq!(
+        e.request(&["operation", "approve", id, "--approval-id", key])["error"]["code"],
+        "permission_denied"
+    );
+    let result = e.root().join("operations").join(id).join("result.json");
+    let t = Instant::now();
+    while !result.exists() {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        sleep(Duration::from_millis(30))
+    }
+    assert_eq!(
+        compute_core::read_json(&result).unwrap()["error"]["code"],
+        "permission_denied"
+    );
+}
+#[test]
+fn catalog_and_browser_capabilities_are_detected_without_launching() {
+    let e = Sandbox::new();
+    let exe = env!("CARGO_BIN_EXE_compute");
+    std::fs::write(e.root().join("config.toml"), format!("access='full'\ndisabled_apps=['steam']\n[executables]\nchrome='{exe}'\nzen='{exe}'\nsteam='{exe}'\ndiscord='{exe}'")).unwrap();
+    let list = e.run(&["apps", "refresh"]);
+    assert_eq!(list["steam"]["available"], false);
+    for name in ["chrome", "zen", "discord"] {
+        let schema = e.run(&["workflow", "schema", name]);
+        let commands = &schema["commands"];
+        assert!(commands["launch"].is_object());
+        assert_eq!(commands["list_tabs"].is_object(), name == "chrome");
+        assert_eq!(commands["open_channel"].is_object(), name == "discord");
+    }
+    let dry = e.run(&["workflow", "run", "zen", "new_tab", "--dry-run"]);
+    assert_eq!(dry["result"]["params"]["action"], "new_tab");
+    assert!(!e.root().join("daemon.id").is_file());
+}
+
+#[test]
+fn site_package_requires_browser_and_exact_domain_but_no_browser_grant() {
+    let e = Sandbox::new();
+    let manifest = e.root().join("app.toml");
+    let cfg = e.root().join("config.toml");
+    let exe = env!("CARGO_BIN_EXE_compute");
+    std::fs::write(
+        &manifest,
+        "id='demo'\ntitle='Site demo'\nkind='website'\nhosts=['example.org']\n",
+    )
+    .unwrap();
+    std::fs::write(
+        e.root().join("main.lua"),
+        "error('discovery must never run this file')",
+    )
+    .unwrap();
+    let configure = |host: &str| {
+        std::fs::write(&cfg,format!("access='limited'\nallowed_sites=['{host}']\n[executables]\nchrome='{exe}'\n[apps]\ndemo='{}'",manifest.display())).unwrap()
+    };
+    configure("other.example.org");
+    assert_eq!(e.run(&["apps", "info", "demo"])["available"], false);
+    assert_eq!(
+        e.request(&["browser", "open", "--url", "https://example.org/"])["error"]["code"],
+        "permission_denied"
+    );
+    configure("example.org");
+    let list = e.run(&["apps", "list"]);
+    assert_eq!(list["demo"]["available"], true);
+    assert_eq!(list["chrome"]["available"], false);
+    assert!(e.run(&["workflow", "schema", "desktop"])["commands"]["open_website"].is_object());
+    assert_eq!(
+        e.request(&[
+            "browser",
+            "open",
+            "--url",
+            "https://example.org.evil.invalid/"
+        ])["error"]["code"],
+        "permission_denied"
+    );
+}
+#[test]
+fn restricted_schema_cannot_use_host_io() {
+    let e = Sandbox::new();
+    std::fs::write(e.root().join("config.toml"), "access='limited'").unwrap();
+    let path = e.root().join("access.lua");
+    std::fs::write(&path, "return io.open('unavailable', 'r')").unwrap();
+    let response = e.request(&["workflow", "schema", path.to_str().unwrap()]);
+    assert_eq!(response["ok"], false);
+    assert!(
+        response["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("io")
+    );
+    assert!(!e.root().join("daemon.id").exists());
 }

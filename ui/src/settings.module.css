@@ -575,3 +575,120 @@ footer svg {
     outline: 3px solid Highlight;
   }
 }
+
+.levels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.levels button {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: start;
+  white-space: normal;
+  text-align: left;
+  border-radius: 15px;
+  gap: 10px;
+}
+.levels span {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  font-weight: 600;
+  font-size: 14px;
+}
+.levels span svg:nth-child(2) {
+  margin-left: auto;
+}
+.levels small {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.levels button[aria-pressed="true"],
+.levels button[aria-pressed="true"]:hover {
+  background: var(--tint);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.callout {
+  margin: 16px 0;
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 12px;
+  padding: 14px;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+.toolbar input {
+  flex: 1;
+  min-width: 130px;
+}
+.note {
+  padding: 14px 0;
+}
+.inventory {
+  max-height: 285px;
+  overflow: auto;
+  padding: 4px 6px;
+  margin: 10px -6px;
+}
+.inventory p,
+.filePath {
+  overflow-wrap: anywhere;
+}
+.catalogRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0;
+}
+.catalogRow + .catalogRow {
+  border-top: 1px solid var(--edge);
+}
+.appIcon {
+  background: var(--side);
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  color: var(--accent);
+}
+.appIcon svg {
+  width: 21px;
+  height: 21px;
+}
+.catalogRow summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+}
+.catalogRow p {
+  overflow-wrap: anywhere;
+}
+.filePath {
+  font-size: 11px;
+}
+@media (max-width: 840px) {
+  .catalogRow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .catalogRow .toolbar {
+    grid-column: 2;
+    padding: 0;
+  }
+  .levels {
+    grid-template-columns: 1fr;
+  }
+}

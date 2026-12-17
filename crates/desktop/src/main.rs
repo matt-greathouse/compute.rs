@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::Mutex,
 };
 use tauri::{AppHandle, Emitter, Manager, menu::MenuBuilder, tray::TrayIconBuilder};
@@ -44,6 +44,26 @@ fn settings() -> Result<Value, String> {
     Ok(
         json!({"settings":cfg,"version":env!("CARGO_PKG_VERSION"),"path":home().map_err(report)?.join("config.toml"),"platform":std::env::consts::OS}),
     )
+}
+#[tauri::command]
+async fn inventory() -> Result<Vec<PathBuf>, String> {
+    tauri::async_runtime::spawn_blocking(compute_platform::catalog::inventory::installed)
+        .await
+        .map_err(report)
+}
+#[tauri::command]
+async fn catalog(draft: Settings, refresh: bool) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value> {
+        if refresh {
+            compute_core::service::refresh(&home()?)?;
+        }
+        let apps = compute_platform::catalog::discover(&draft);
+        let browser = compute_platform::catalog::browser_for(&draft);
+        Ok(json!({"apps":apps,"browser":browser}))
+    })
+    .await
+    .map_err(report)?
+    .map_err(report)
 }
 #[tauri::command]
 fn save(
@@ -156,22 +176,17 @@ async fn test_server(
                 "Enter a token to allow network access."
             );
         }
-        for (name, path) in &draft.apps {
-            if path != "builtin:desktop" {
-                std::fs::File::open(path)
-                    .with_context(|| format!("Cannot open the file for {name}."))?;
-            }
-        }
+
         let running = app.state::<Service>().command(&app, "status")? == "running";
         if running && Settings::load()?.listen == draft.listen {
-            return Ok("App files are readable. Stop the server to test this port.".into());
+            return Ok("Stop the server to test this port.".into());
         }
         // Briefly reserve the port without starting a server or evaluating Lua.
         let socket = std::net::TcpListener::bind(addr).with_context(|| {
             format!("Can't use {addr}. Check the address or choose another port.")
         })?;
         drop(socket);
-        Ok(format!("{addr} is available and app files are readable."))
+        Ok(format!("{addr} is available."))
     })
     .await
     .map_err(report)?
@@ -221,6 +236,7 @@ async fn action(app: AppHandle, name: String) -> Result<Value, String> {
             }
             "permissions" | "request" => compute_platform::permissions(name == "request"),
             "test-capture" => {
+                Settings::load()?.require_full()?;
                 let frame = compute_platform::frame()?;
                 let message = format!(
                     "Captured {} × {}. No image saved.",
@@ -232,11 +248,25 @@ async fn action(app: AppHandle, name: String) -> Result<Value, String> {
             "screen_capture" | "accessibility" => {
                 compute_platform::execute("desktop.open_permissions", &json!({"pane":name}))
             }
+            "select-executable" => {
+                let path = app
+                    .dialog()
+                    .file()
+                    .blocking_pick_file()
+                    .and_then(|v| v.into_path().ok());
+                let path = path
+                    .map(|p| {
+                        compute_platform::catalog::canonical(&p)
+                            .context("Select an application executable")
+                    })
+                    .transpose()?;
+                Ok(json!({"path":path}))
+            }
             "select" => {
                 let path = app
                     .dialog()
                     .file()
-                    .add_filter("Lua", &["lua"])
+                    .add_filter("Trusted Lua app or manifest", &["lua", "toml"])
                     .blocking_pick_file();
                 Ok(json!({"path":path.and_then(|f|f.into_path().ok())}))
             }
@@ -311,6 +341,8 @@ fn main() {
         )
         .invoke_handler(tauri::generate_handler![
             settings,
+            catalog,
+            inventory,
             save,
             test_server,
             test_profile,
@@ -335,10 +367,7 @@ fn main() {
                 .on_menu_event(|app, event| {
                     let id = event.id().as_ref();
                     match id {
-                        "quit" => {
-                            let _ = app.state::<Service>().command(app, "stop");
-                            app.exit(0)
-                        }
+                        "quit" => app.exit(0),
                         "start" | "stop" => {
                             let app = app.clone();
                             let id = id.to_owned();
@@ -379,8 +408,13 @@ fn main() {
                 app.get_webview_window("main")
                     .context("missing Settings window")?;
                 app.handle().exit(0);
-            } else if !std::env::args().any(|a| a == "--background") {
-                show(app.handle());
+            } else {
+                Service::monitor(app.handle().clone());
+                if !std::env::args().any(|a| a == "--background")
+                    || Settings::load().is_ok_and(|s| s.access == "unconfigured")
+                {
+                    show(app.handle());
+                }
             }
             Ok(())
         })

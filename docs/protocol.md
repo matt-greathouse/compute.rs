@@ -20,6 +20,8 @@ Requests may include a lease `token`, `operation_id` and absolute Unix `deadline
 
 Handle errors by code. For example, refresh desktop ownership for `invalid_lease` and stop on `operation_cancelled`. Batch steps carry individual results. Check each step even when the batch itself succeeded. For HTTP, MCP, approvals and background jobs see [automation](automation.md).
 
+The new `integration.invoke` method maps to `compute integration invoke` and accepts `app`, `action` and action-specific `query`, `url` or `target_id`. Prefer named commands in [the app catalog](apps.md). A `permission_denied` response means the current grants or target verification do not allow this operation.
+
 ## Method migration
 
 | Earlier daemon method | Protocol v2 | CLI |

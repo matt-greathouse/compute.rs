@@ -202,6 +202,13 @@ params! { Image {
     out_dir: String,
     output_dir: String
 } }
+params! { Integration {
+    app: String,
+    action: String,
+    query: String,
+    url: String,
+    target_id: String
+} }
 params! { Browser {
     url: String,
     script: String,
@@ -313,6 +320,7 @@ registry! {
     ClipboardPaste(Keyboard) => "clipboard.paste",
     ImageInfo(Image) => "image.info",
     ImageSplit(Image) => "image.split",
+    IntegrationInvoke(Integration) => "integration.invoke",
     BrowserOpen(Browser) => "browser.open",
     BrowserInspect(Browser) => "browser.inspect",
     DesktopWait(Wait) => "desktop.wait",

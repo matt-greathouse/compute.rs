@@ -52,11 +52,11 @@ Use `compute --session demo exec -- PROGRAM` to give a child program a single de
 [{"method":"ping"},{"id":"desktop","method":"desktop.status"}]
 ```
 
-Browser inspection uses a separate Chromium profile and requests read-only evaluation. Use it for DOM information and target rectangles only. Route input through the native keyboard and pointer APIs. Firefox supports URL opening. Give file arguments to the daemon as absolute paths because the daemon may have started in a different working directory.
+Browser inspection uses a separate Chromium profile and requests read-only evaluation. Use it for DOM information and target rectangles only. Route input through the native keyboard and pointer APIs. Firefox and Zen provide basic native controls. Verified website workflows require managed Chromium. Give file arguments to the daemon as absolute paths because the daemon may have started in a different working directory.
 
 ## HTTP and MCP
 
-Run `compute server start examples/hello.lua` for the single alias `app`. Running `compute server start` with no file loads the configured app map. The default listener is `127.0.0.1:8787`. Set a server token and send `Authorization: Bearer TOKEN`. A non-loopback listener requires a token. Protect all network access with TLS through a trusted proxy. An allowed caller can invoke registered commands and access operation data. There is no per-app access control.
+Register `examples/hello.lua` as `app` in Settings → Apps. Run `compute server start` to serve all available integrations. See [Apps and access](apps.md). The default listener is `127.0.0.1:8787`. Set a server token and send `Authorization: Bearer TOKEN`. A non-loopback listener requires a token. Protect all network access with TLS through a trusted proxy. An allowed caller can invoke registered commands and access operation data. Every client shares the current access policy.
 
 | Method | Route | Purpose |
 | --- | --- | --- |

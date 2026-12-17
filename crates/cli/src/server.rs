@@ -16,6 +16,8 @@ use uuid::Uuid;
 
 struct Server {
     tools: Vec<(String, String, String, Value)>,
+    unavailable: std::collections::BTreeSet<String>,
+    policy: String,
     apps: BTreeMap<String, String>,
     schemas: BTreeMap<String, Value>,
     origins: Vec<String>,
@@ -29,16 +31,33 @@ impl Server {
             addr.ip().is_loopback() || token.is_some(),
             "set COMPUTE_SERVER_TOKEN before binding outside loopback"
         );
+        config.configured()?;
+        let mut unavailable = std::collections::BTreeSet::new();
         let mut schemas = BTreeMap::new();
-        for (name, path) in &config.apps {
-            let mut job = Job::new(path);
+        let mut apps = BTreeMap::new();
+        for (name, app) in compute_platform::catalog::discover(&config) {
+            if !app.available {
+                unavailable.insert(name);
+                continue;
+            }
+            let mut job = Job::new(&app.script);
             job.schema = true;
             job.timeout = 15;
-            schemas.insert(name.clone(), data(job.run(false)?)?);
+            job.policy = Some(config.policy_id());
+            match job.run(false).and_then(data) {
+                Ok(schema) => {
+                    schemas.insert(name.clone(), schema);
+                    apps.insert(name, app.script);
+                }
+                Err(e) if name != "desktop" => eprintln!("Skipping {name}: {e}"),
+                Err(e) => return Err(e),
+            }
         }
         let mut server = Self {
             tools: vec![],
-            apps: config.apps,
+            unavailable,
+            policy: config.policy_id(),
+            apps,
             schemas,
             origins: config.origins,
             token,
@@ -75,14 +94,39 @@ impl Server {
         true
     }
     fn run(&self, app: &str, command: &str, input: Value, background: bool) -> Result<Value> {
+        permit(
+            !self.unavailable.contains(app),
+            "App unavailable. Check installation and permissions in Compute Settings.",
+        )?;
         let mut job = Job::new(self.apps.get(app).context("unknown app")?);
         ensure!(
             self.schemas[app]["commands"].get(command).is_some(),
             "unknown command"
         );
+        job.policy = Some(self.policy.clone());
         job.command = Some(command.into());
         job.input = input;
-        job.run(background)
+        let mut response = job.run(background)?;
+        if response["ok"] == true && app == "desktop" && command == "observe" && !background {
+            let result = &mut response["data"]["result"];
+            if result.is_object() {
+                let target = if result["__ac_mcp_result"] == true {
+                    &mut result["structured"]
+                } else {
+                    result
+                };
+                if let Some(id) = target["suggested_app"].as_str() {
+                    let tools: Vec<_> = self
+                        .tools
+                        .iter()
+                        .filter(|t| t.1 == id)
+                        .map(|t| &t.0)
+                        .collect();
+                    target["suggested_tools"] = json!(tools);
+                }
+            }
+        }
+        Ok(response)
     }
     fn route(&self, m: &Method, uri: &Uri, b: Value) -> Result<Value> {
         let parts = uri.path().trim_matches('/').split('/').collect::<Vec<_>>();
@@ -151,6 +195,15 @@ impl Server {
             "tools/list" => Ok(json!({"tools":self.tools.iter().map(|t|&t.3).collect::<Vec<_>>()})),
             "tools/call" => {
                 let name = field(p, "name")?;
+                if name
+                    .split_once('.')
+                    .is_some_and(|(id, _)| self.unavailable.contains(id))
+                {
+                    return tool_result(error(
+                        "permission_denied",
+                        "App unavailable. Check installation and permissions in Compute Settings.",
+                    ));
+                }
                 let (_, app, cmd, _) = self
                     .tools
                     .iter()
@@ -197,7 +250,7 @@ fn public(v: &mut Value) {
 fn tool_result(r: Value) -> Result<Value> {
     if r["ok"] != true {
         return Ok(
-            json!({"isError":true,"content":[{"type":"text","text":r["error"]["message"]}]}),
+            json!({"isError":true,"structuredContent":{"error":r["error"]},"content":[{"type":"text","text":r["error"]["message"]}]}),
         );
     }
     let raw = r["data"].get("result").unwrap_or(&r["data"]);
@@ -238,13 +291,13 @@ fn response(status: StatusCode, b: Value) -> Response {
     (status, Json(b)).into_response()
 }
 async fn handler(
-    State(server): State<Arc<Server>>,
+    State(live): State<Arc<Live>>,
     h: HeaderMap,
     m: Method,
     uri: Uri,
     bytes: Bytes,
 ) -> Response {
-    if !server.permits(&h) {
+    if !live.initial.permits(&h) {
         return response(
             StatusCode::FORBIDDEN,
             error("access_denied", "invalid authorization, host or origin"),
@@ -309,6 +362,7 @@ async fn handler(
     }
     let id = b["id"].clone();
     let outcome = tokio::task::spawn_blocking(move || {
+        let server = live.current()?;
         if rpc {
             server.rpc(&b)
         } else {
@@ -334,7 +388,9 @@ async fn handler(
                 .into_response()
         }
         Ok(Ok(value)) => {
-            let status = if value["ok"] == false {
+            let status = if value["error"]["code"] == "permission_denied" {
+                StatusCode::FORBIDDEN
+            } else if value["ok"] == false {
                 StatusCode::UNPROCESSABLE_ENTITY
             } else if value["data"]["status"] == "running" && value["data"].get("started").is_none()
             {
@@ -357,34 +413,71 @@ async fn handler(
                 .downcast_ref::<ComputeError>()
                 .map(ComputeError::code)
                 .unwrap_or("request_failed");
-            response(status, error(code, err))
+            response(
+                if code == "permission_denied" {
+                    StatusCode::FORBIDDEN
+                } else {
+                    status
+                },
+                error(code, err),
+            )
         }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
-pub fn serve(app: Option<String>, addr: Option<SocketAddr>) -> Result<()> {
-    let mut s = Settings::load()?;
-    let addr = addr.unwrap_or(s.listen.parse()?);
-    if let Some(path) = app {
-        s.apps = BTreeMap::from([("app".into(), path)])
-    }
-    let token = match credential("server-token") {
-        Ok(t) => t,
-        Err(e) => return Err(e.context("cannot check server token")),
-    };
-    let server = Arc::new(Server::new(s, addr, token)?);
-    let router = Router::new().fallback(handler).with_state(server);
-    tokio::runtime::Runtime::new()?.block_on(async move {
-        let listener = tokio::net::TcpListener::bind(addr).await?;
-        if let Some(path) = std::env::var_os("COMPUTE_READY_FILE") {
-            std::fs::File::create_new(path)?;
+// The listener keeps its original authentication settings. A new request always
+// checks the current app policy before using a cached schema or tool.
+struct Live {
+    initial: Arc<Server>,
+    snapshot: std::sync::Mutex<(Vec<u8>, Arc<Server>)>,
+}
+fn revision() -> Result<Vec<u8>> {
+    Ok(std::fs::read(home()?.join("catalog.revision")).unwrap_or_default())
+}
+impl Live {
+    fn current(&self) -> Result<Arc<Server>> {
+        let mut snapshot = self
+            .snapshot
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Catalog unavailable"))?;
+        let mut settings = Settings::load()?;
+        settings.configured()?;
+        let revision = revision()?;
+        if settings.policy_id() != snapshot.1.policy || revision != snapshot.0 {
+            settings.origins = self.initial.origins.clone();
+            let next = Server::new(settings, self.initial.addr, self.initial.token.clone())?;
+            *snapshot = (revision, Arc::new(next));
         }
+        Ok(snapshot.1.clone())
+    }
+}
+pub fn serve(addr: Option<SocketAddr>) -> Result<()> {
+    let s = Settings::load()?;
+    s.configured()?;
+    let owner = service::Owner::acquire(&home()?)?;
+    let addr = addr.unwrap_or(s.listen.parse()?);
+    let rev = revision()?;
+    let token = credential("server-token").context("cannot check server token")?;
+    let server = Arc::new(Server::new(s, addr, token)?);
+    let live = Arc::new(Live {
+        initial: server.clone(),
+        snapshot: std::sync::Mutex::new((rev, server)),
+    });
+    let router = Router::new().fallback(handler).with_state(live);
+    tokio::runtime::Runtime::new()?.block_on(async move {
+        let listener=tokio::net::TcpListener::bind(addr).await?;
+        owner.publish("running",&listener.local_addr()?.to_string())?;
         eprintln!("Compute listening at http://{addr}");
-        axum::serve(listener, router)
-            .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await?;
+        let stop = async {
+            loop {
+                tokio::select! {
+                  _=tokio::signal::ctrl_c()=>break,
+                  _=tokio::time::sleep(std::time::Duration::from_millis(150))=>if owner.stopping(){break}
+                }
+            }
+        };
+        let serve=axum::serve(listener,router).into_future();
+        tokio::select!{ result=serve=>result?, _=stop=>{} }
         Ok(())
     })
 }
@@ -402,6 +495,8 @@ mod tests {
     fn policy() {
         let s = Server {
             tools: vec![],
+            unavailable: Default::default(),
+            policy: String::new(),
             apps: Default::default(),
             schemas: Default::default(),
             token: Some("key".into()),

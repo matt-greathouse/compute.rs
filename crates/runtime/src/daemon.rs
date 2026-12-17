@@ -144,6 +144,10 @@ pub fn ping() -> Result<Value> {
 }
 pub fn ensure_started(exe: &Path) -> Result<Value> {
     if let Ok(r) = ping() {
+        ensure!(
+            r["version"] == env!("CARGO_PKG_VERSION"),
+            "Stop the old Compute daemon before continuing"
+        );
         return Ok(r);
     }
     let mut cmd = Command::new(exe);
@@ -161,6 +165,10 @@ pub fn ensure_started(exe: &Path) -> Result<Value> {
     let start = Instant::now();
     loop {
         if let Ok(r) = ping() {
+            ensure!(
+                r["version"] == env!("CARGO_PKG_VERSION"),
+                "Stop the old Compute daemon before continuing"
+            );
             return Ok(r);
         }
         ensure!(start.elapsed().as_secs() < 10, "daemon failed to start");

@@ -7,6 +7,7 @@ use std::{
     thread::sleep,
     time::{Duration, Instant},
 };
+mod access;
 mod browser;
 pub mod daemon;
 mod scheduler;
@@ -43,6 +44,11 @@ impl Engine {
         }
     }
     fn check_running(&self, r: &Request) -> Result<()> {
+        if let Some(expected) = &r.policy
+            && r.method != "session.release"
+        {
+            Settings::at(&self.root)?.check_policy(Some(expected))?;
+        }
         if r.deadline_ms.is_some_and(|d| now() >= d) {
             bail!(ComputeError::Expired)
         }
@@ -80,6 +86,7 @@ impl Engine {
                 return native::permissions(false);
             }
             Command::SessionEvents(args) => {
+                Settings::at(&self.root)?.require_full()?;
                 return self.db.events(s, i64::from(args.limit.unwrap_or(50)));
             }
             _ if m.starts_with("session.") => {
@@ -93,6 +100,19 @@ impl Engine {
                 return wait(args, || self.check_running(r));
             }
             _ => self.db.authorize(s, token)?,
+        }
+        let cfg = Settings::at(&self.root)?;
+        cfg.check_policy(r.policy.as_deref())?;
+        if m == "integration.invoke" {
+            return access::integration(&cfg, &p, &self.root);
+        }
+        if !cfg.full() {
+            if let Command::DesktopWait(args) = &command
+                && args.delay_ms.is_some()
+            {
+                return wait(args, || self.check_running(r));
+            }
+            return access::limited(&cfg, m, &p, &self.root);
         }
         let m = command.method();
         let dir = self.root.join("sessions").join(s);
@@ -116,7 +136,7 @@ impl Engine {
                 "focus guard failed"
             )
         }
-        let result = match &command {
+        let mut result = match &command {
             Command::ScreenSnapshot(_) => {
                 let v = native::execute(m, &p)?;
                 write_json(&refs_path, &v["refs"])?;
@@ -190,6 +210,7 @@ impl Engine {
                         );
                     }
                     if m == "keyboard.type" {
+                        self.check_running(r)?;
                         native::execute("mouse.click", &p)?;
                     }
                 }
@@ -203,6 +224,7 @@ impl Engine {
                         p["frontmost_window"] = json!(true)
                     }
                 }
+                self.check_running(r)?;
                 let mut info = native::execute(m, &p)?;
                 if m == "screen.capture" {
                     info["capture_bounds"] = info["bounds"].clone();
@@ -210,6 +232,14 @@ impl Engine {
                 info
             }
         };
+        self.check_running(r)?;
+        if matches!(m, "app.active" | "window.active")
+            && let Some(path) = result["pid"]
+                .as_u64()
+                .and_then(|pid| native::catalog::process(pid as u32))
+        {
+            result["suggested_app"] = json!(browser::suggestion(&cfg, &path, &self.root));
+        }
         let mut detail = json!({});
         if p["observe"] == true {
             detail["frame"] = native::execute("screen.capture", &json!({"max_dimension":1200}))?;
@@ -239,6 +269,7 @@ fn batch(
         } else {
             let p = step.get("params").cloned().unwrap_or_else(|| json!({}));
             let mut step = Request::new(&req.session, m, p, req.token.clone());
+            step.policy = req.policy.clone();
             step.deadline_ms = req.deadline_ms;
             step.operation_id = req.operation_id;
             execute(step)

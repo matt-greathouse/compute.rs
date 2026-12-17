@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.3.0 (unreleased)
+
+- Share one HTTP/MCP server between the tray and CLI. Replace single-file serving with the app catalog.
+- Add browser, Discord and Steam integrations, package manifests and local discovery.
+- Require a saved access choice, enforce application and site permissions and restrict Lua in Limited Access.
+- Separate Apps and Permissions from server configuration. See [migration](docs/migration.md) before upgrading.
+
+## 0.2.0
 
 This release introduces protocol v2. See [migration](docs/migration.md) before switching.
 

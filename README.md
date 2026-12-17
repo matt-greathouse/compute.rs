@@ -4,23 +4,26 @@
 
 This is a pre-release rewrite of [computer.cpp](https://github.com/matt-greathouse/computer.cpp). See [migration](docs/migration.md), [automation](docs/automation.md) and the [platform and validation matrix](docs/validation.md) before using it with existing workflows.
 
-Version 0.2 starts with fresh settings and credentials. Review the [migration checklist](docs/migration.md) before reusing a custom data directory. See [the command reference](docs/protocol.md) and [changelog](CHANGELOG.md) for the new names.
+Version 0.3 provides one server for desktop, browser and application tools. See [apps and permissions](docs/apps.md), [the command reference](docs/protocol.md) and [changelog](CHANGELOG.md).
 
 ## Try a local example
 
 On Windows, extract the entire portable archive and run `compute-desktop.exe` to open Settings. Keep `compute.exe` next to it. Run `.\compute.exe` in PowerShell or put its folder on PATH. On macOS the executables are inside the app bundle under `Contents/MacOS`.
 
+Choose and save an access level under Settings → Permissions first. The server stays off until started. Open Apps to review the detected tools.
+
 From a checkout with the CLI on PATH, these commands use a local example that needs no model, browser or desktop input.
 
 ```sh
 compute --help
+compute apps list
 compute --json workflow schema examples/hello.lua
 compute --json workflow run examples/hello.lua greet --name Ada
 compute --json workflow schema desktop
 compute daemon stop
 ```
 
-The bundled desktop app is enabled by default. Running it can control the computer. Grant only the permissions you intend to use. Only run or register Lua files you trust. Schema discovery evaluates top-level Lua code, and a dry run simulates the Compute methods while arbitrary script code can still access files and start programs.
+The bundled desktop app is enabled by default. Running it can control the computer. Grant only the permissions you intend to use. Only run or register Lua files you trust. Generating a schema runs top-level Lua. In Full Access, even a dry run can access files and start programs.
 
 ## Build
 
@@ -28,7 +31,7 @@ Install rustup (the Rust version is pinned in this repository) and the native to
 
 ```sh
 cargo build --locked -p compute-cli
-cargo run -p compute-cli -- --json workflow run examples/hello.lua greet --name Ada
+cargo run -p compute-cli -- --json apps list
 ```
 
 For the desktop app install Node 24 and pnpm 11. Run these commands from the repository root.
@@ -45,7 +48,7 @@ Launch `target/debug/compute-desktop` (with `.exe` on Windows). For live fronten
 
 Use `compute config path` to find the per-user TOML file and `compute config init` to write defaults once. Set `COMPUTE_HOME` to select an isolated data directory. Use Settings to configure a provider, model and local server. Provider keys and the server token use the OS credential store. Environment overrides include `COMPUTE_KEY_LOCAL` for the provider named local and `COMPUTE_SERVER_TOKEN` for HTTP.
 
-The local server defaults to 127.0.0.1 on port 8787. A bearer token is required for network listeners. Set one for local use too when other users or processes can reach the machine. Use a protected transport for remote access. MCP clients can invoke every registered app, including native desktop actions. Model requests may transmit screen content to a configured provider. Treat local traces, screenshots, operation results and recordings as sensitive.
+The local server defaults to 127.0.0.1 on port 8787. A bearer token is required for network listeners. Set one for local use too when other users or processes can reach the machine. Use a protected transport for remote access. MCP clients can invoke every enabled and permitted app, including native desktop actions. Model requests may transmit screen content to a configured provider. Treat local traces, screenshots, operation results and recordings as sensitive.
 
 ## Tests
 

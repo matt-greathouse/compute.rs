@@ -1,3 +1,4 @@
+import { Apps } from "./pages/Apps";
 import { General } from "./pages/General";
 import { Models } from "./pages/Models";
 import { Providers } from "./pages/Providers";
@@ -13,22 +14,24 @@ import { SaveBar } from "./components/SaveBar";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import css from "./settings.module.css";
 const subtitles: Record<Section, string> = {
+  Apps: "Choose the tools available to connected clients.",
   General: "Make Compute feel at home on your desktop.",
   Models: "Choose a model and set defaults for each workflow.",
   Providers: "Manage the services your models connect to.",
-  Browser: "Choose a separate browser profile for automations.",
-  "Server & Apps": "Decide which apps clients can use and how they connect.",
+  Browsers: "Choose a separate browser profile for automations.",
+  Server: "Manage the shared connection for HTTP and MCP clients.",
   Recording: "Control when Compute saves video of your desktop.",
-  Permissions: "Review what Compute can see and control.",
+  Permissions: "Choose what Compute can see and control on this computer.",
   Advanced: "Inspect configuration and troubleshoot local services.",
 };
 
 const pages = {
+  Apps,
   General: General,
   Models: Models,
   Providers: Providers,
-  Browser: Browser,
-  "Server & Apps": Server,
+  Browsers: Browser,
+  Server: Server,
   Recording: Recording,
   Permissions: Permissions,
   Advanced: Advanced,
