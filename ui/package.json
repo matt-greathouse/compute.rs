@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
-    "@radix-ui/react-switch": "^1.2",
+    "@radix-ui/react-switch": "^1.4",
     "@radix-ui/react-dialog": "^1.1",
     "lucide-react": "^0.545",
     "react": "^19",
